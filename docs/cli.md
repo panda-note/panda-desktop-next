@@ -1,13 +1,9 @@
 # Command line
 
-You type `nvim`. It is a shell alias that the first-run setup makes, with `vim` and `vi`. Each
-one runs the NsVim program by its full path. `\nvim` still runs Neovim. The installer also
-puts the command `nsvim` on `PATH` (`~/.local/bin` on macOS and Linux, the install folder on
-Windows).
-
-Scripts and AI agents do not see aliases. They run `nsvim`, or the program by its full path. This page
-calls it PROGRAM. `nvim --help` prints it. The installer puts it at `~/.local/share/nsvim/nsvim`
-on Linux, and at `~/Applications/NsVim.app/Contents/MacOS/nsvim` on macOS.
+Run the preview using the path of the executable you built, such as `./target/debug/nsvim`.
+This page calls it PROGRAM. Shell aliases for `nvim`, `vim` and `vi` are optional in Setup.
+When enabled, each alias runs the executable by its full path, and `\nvim` still runs Neovim.
+Scripts and AI agents use PROGRAM directly.
 
 The program opens files and folders. `ctl` drives an NsVim that is already running, from a
 shell, a script or an AI agent. `mcp` serves that same NsVim to agents that speak the Model
@@ -200,7 +196,7 @@ nvim ctl state | jq '.active | {relative, line, dirty}'
 2. The editor whose project is the current folder, or a folder above it.
 3. The only running editor, when exactly one runs.
 
-Each editor serves one socket for its project, at `$XDG_RUNTIME_DIR/nsvim/<hash>.sock`.
+Each editor serves one socket for its project, at `$XDG_RUNTIME_DIR/nsvim-next/<hash>.sock`.
 Without `XDG_RUNTIME_DIR`, the socket is in a folder of your own under the temp folder. Only
 your user can read it, and there is no network listener. `ipc.enabled = false` turns the
 socket off.

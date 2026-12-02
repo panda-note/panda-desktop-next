@@ -275,9 +275,6 @@ mod page {
             self.out.send(Event::Grep { generation, hits, error: None });
         }
 
-        /// The web has no old folders to copy.
-        pub fn migrate(&self, _m: crate::migrate::Migration) {}
-
         /// The web has no setup screen.
         pub fn probe_setup(&self) {}
         pub fn check_update(&self, _manual: bool) {}

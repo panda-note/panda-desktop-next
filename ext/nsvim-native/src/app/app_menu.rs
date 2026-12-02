@@ -31,7 +31,7 @@ pub enum Entry {
 }
 
 /// The names of the menus, in the order of the menu bar.
-pub const MENUS: [&str; 6] = ["NsVim", "File", "Edit", "View", "Go", "Help"];
+pub const MENUS: [&str; 6] = ["Panda Desktop Next", "File", "Edit", "View", "Go", "Help"];
 
 fn item(id: &str, label: &str) -> Entry {
     Entry::Item(id.to_string(), label.to_string())
@@ -144,7 +144,7 @@ impl App {
         let mut app = vec![item("cmd:settings", "Settings…"), item("cmd:setup", "App Setup…"), Entry::Separator];
         app.insert(0, item("cmd:update", "Check for Updates…"));
         if mac {
-            app.extend([Entry::Hide("Hide NsVim".into(), None), Entry::HideOthers, Entry::ShowAll, Entry::Separator]);
+            app.extend([Entry::Hide("Hide Panda Desktop Next".into(), None), Entry::HideOthers, Entry::ShowAll, Entry::Separator]);
         }
         app.push(Entry::Quit);
         // The app menu on macOS; elsewhere a menu named after the app.

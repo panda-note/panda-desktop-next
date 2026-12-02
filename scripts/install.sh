@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the published nsvim release for the current user. No sudo is necessary.
+# Install the published Panda Desktop Next release for the current user. No sudo is necessary.
 set -eu
 
 version="${NSVIM_VERSION:-latest}"
@@ -38,7 +38,7 @@ case "$(uname -m)" in
   *) die 'Unsupported CPU architecture (requires x86_64 or arm64).' ;;
 esac
 download() { curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location "$@"; }
-repo=https://github.com/huacnlee/nsvim
+repo=https://github.com/panda-note/panda-desktop-next
 if [ "$version" = latest ]; then
   release_url="$(download --output /dev/null --write-out '%{url_effective}' "$repo/releases/latest")"
   version="${release_url##*/}"
@@ -49,7 +49,7 @@ asset="nsvim-$version-$arch-$suffix.tar.gz"
 base="$repo/releases/download/v$version"
 work="$(mktemp -d "${TMPDIR:-/tmp}/nsvim-install.XXXXXXXX")"
 trap 'rm -rf "$work"' 0
-printf 'Downloading nsvim %s for %s %s...\n' "$version" "$platform" "$arch"
+printf 'Downloading Panda Desktop Next %s for %s %s...\n' "$version" "$platform" "$arch"
 download "$base/$asset" --output "$work/$asset" || die "Release v$version has no $asset. Use a later release."
 download "$base/SHA256SUMS" --output "$work/SHA256SUMS" || die "Release v$version has no SHA256SUMS."
 expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")"
@@ -87,9 +87,12 @@ replace() {
 }
 
 if [ "$platform" = macos ]; then
-  # The bundle is NsVim.app. Earlier releases named it nsvim.app.
-  bundle=NsVim.app
-  [ -d "$work/unpacked/$bundle" ] || bundle=nsvim.app
+  # The bundle is PandaDesktopNext.app. Keep upgrading the upstream bundle names.
+  bundle=PandaDesktopNext.app
+  if [ ! -d "$work/unpacked/$bundle" ]; then
+    bundle=NsVim.app
+    [ -d "$work/unpacked/$bundle" ] || bundle=nsvim.app
+  fi
   app="$work/unpacked/$bundle"
   for file in Contents/Info.plist Contents/MacOS/nsvim Contents/Resources/nsh/bundle.nshc; do
     [ -f "$app/$file" ] || die "Release archive is missing $bundle/$file."
@@ -97,7 +100,7 @@ if [ "$platform" = macos ]; then
   mkdir -p "$destination"
   replace "$destination" "$bundle" "$app"
   # On a case-sensitive volume the bundle under its other name is a second copy: remove it.
-  for other in NsVim.app nsvim.app; do
+  for other in PandaDesktopNext.app NsVim.app nsvim.app; do
     # Compare inode numbers; the names are fixed, so ls is safe here.
     # shellcheck disable=SC2012
     if [ "$other" != "$bundle" ] && [ -d "$destination/$other" ] &&
@@ -162,7 +165,7 @@ if [ "$command_state" = installed ]; then
 else
   printf '%s is not from the nsvim installer, so it stays. Run: %s .\n' "$command_path" "$program"
 fi
-printf '%s\n' 'The first launch runs a short setup. It can make nvim, vim and vi open nsvim.'
+printf '%s\n' 'Panda Desktop Next opens the notes workspace. The NsVim editor is available from its Code editor button.'
 if [ "$platform" = linux ]; then
   printf '%s\n' 'nsvim needs GTK 4.14 or later.'
 fi

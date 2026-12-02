@@ -190,7 +190,7 @@ bytes. The file worker writes them to a temporary file and renames it over the o
 
 A release is the `nsvim` binary and its interface, `nsh/bundle.nshc`, in a folder next to it.
 `nsh build --release` compiles `App.tsx` and `src/` to that bytecode. On macOS the interface is
-in the app bundle, in `NsVim.app/Contents/Resources/nsh/`. See [install.md](install.md).
+in the app bundle, in `PandaDesktopNext.app/Contents/Resources/nsh/`. See [install.md](install.md).
 
 In development:
 
@@ -205,10 +205,8 @@ In development:
 
 | Path (Linux) | Holds |
 | --- | --- |
-| `~/.config/nsvim/config.toml` | Settings. |
-| `~/.local/state/nsvim/sessions/` | Open files and cursor positions, per project. |
-| `~/.local/state/nsvim/undo/` | Undo histories of saved files. |
-| `~/.local/state/nsvim/swap/` | Unsaved text, for crash recovery. |
-| `~/.local/state/nsvim/window.toml` | The window's last size and position. |
-
-NsVim copies the files of an older `editor` folder into these folders once, on the first start.
+| `~/.config/nsvim-next/config.toml` | Settings. |
+| `~/.local/state/nsvim-next/sessions/` | Open files and cursor positions, per project. |
+| `~/.local/state/nsvim-next/undo/` | Undo histories of saved files. |
+| `~/.local/state/nsvim-next/swap/` | Unsaved text, for crash recovery. |
+| `~/.local/state/nsvim-next/window.toml` | The window's last size and position. |

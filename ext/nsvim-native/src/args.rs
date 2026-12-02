@@ -42,7 +42,7 @@ Options:
   -h, --help      print this help
   -V, --version   print the version
 
-Docs: https://github.com/huacnlee/nsvim/blob/main/docs/cli.md
+Docs: https://github.com/panda-note/panda-desktop-next/blob/main/docs/cli.md
 ";
 
 const MCP_USAGE: &str = "nsvim mcp: a Model Context Protocol server, over stdio, for the editor
@@ -50,7 +50,7 @@ running in the current folder. An agent starts it. You do not run it by hand.
 
   claude mcp add nsvim -- PROGRAM mcp
 
-Tools and setup for Codex and opencode: https://github.com/huacnlee/nsvim/blob/main/docs/agents.md
+Tools and setup for Codex and opencode: https://github.com/panda-note/panda-desktop-next/blob/main/docs/agents.md
 ";
 
 /// This binary's full path, with links resolved, as one shell word.

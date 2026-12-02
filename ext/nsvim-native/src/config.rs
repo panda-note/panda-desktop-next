@@ -1,4 +1,4 @@
-//! `~/.config/nsvim/config.toml`: every setting the Settings buffer and onboarding change.
+//! `~/.config/nsvim-next/config.toml`: settings for this build.
 
 use std::path::PathBuf;
 
@@ -127,7 +127,7 @@ pub struct MouseCfg {
     pub right_click: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CliCfg {
     pub editor_env: bool,
@@ -200,12 +200,6 @@ impl Default for MouseCfg {
     }
 }
 
-impl Default for CliCfg {
-    fn default() -> Self {
-        CliCfg { editor_env: true, git: true, default_app: false, vim_aliases: true }
-    }
-}
-
 /// Writes an `f32` as the short decimal it was set to: `1.7`, not `1.7000000476837158`.
 fn two_places<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_f64((*v as f64 * 100.0).round() / 100.0)
@@ -220,18 +214,12 @@ pub struct IpcCfg {
     pub allow_edits: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateCfg {
     /// Look for a new release at startup (the window) or once a day (the terminal editor).
     /// `:Update` checks and installs either way.
     pub check: bool,
-}
-
-impl Default for UpdateCfg {
-    fn default() -> Self {
-        UpdateCfg { check: true }
-    }
 }
 
 impl Default for IpcCfg {
@@ -241,10 +229,7 @@ impl Default for IpcCfg {
 }
 
 /// The name of the editor's folders: config, state and the control sockets.
-pub const NAME: &str = "nsvim";
-
-/// The name the folders had before the editor became nsvim. `crate::migrate` copies them.
-pub const OLD_NAME: &str = "editor";
+pub const NAME: &str = "nsvim-next";
 
 fn config_base() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from("."))
@@ -254,34 +239,22 @@ fn state_base() -> PathBuf {
     dirs::state_dir().or_else(dirs::data_local_dir).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// `~/.config/nsvim`.
-pub fn config_dir() -> PathBuf {
-    config_base().join(NAME)
+pub(crate) fn preview_home() -> Option<PathBuf> {
+    std::env::var_os("NSVIM_NEXT_HOME").map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
-/// `~/.config/editor`, the config folder before the rename.
-pub fn old_config_dir() -> PathBuf {
-    config_base().join(OLD_NAME)
+/// `~/.config/nsvim-next`.
+pub fn config_dir() -> PathBuf {
+    preview_home().map_or_else(|| config_base().join(NAME), |home| home.join("config"))
 }
 
 pub fn config_path() -> PathBuf {
     config_dir().join("config.toml")
 }
 
-/// `~/.local/state/nsvim`: the session and other files the user doesn't edit.
+/// `~/.local/state/nsvim-next`: the session and other files the user doesn't edit.
 pub fn state_dir() -> PathBuf {
-    state_base().join(NAME)
-}
-
-/// `~/.local/state/editor`, the state folder before the rename.
-pub fn old_state_dir() -> PathBuf {
-    state_base().join(OLD_NAME)
-}
-
-/// The folder to read from at startup: the new one, or the old one while the copy to the new
-/// one has not run yet (`crate::migrate`).
-pub fn readable(new: PathBuf, old: PathBuf) -> PathBuf {
-    if !new.exists() && old.is_dir() { old } else { new }
+    preview_home().map_or_else(|| state_base().join(NAME), |home| home.join("state"))
 }
 
 /// What reading the config found.
@@ -295,7 +268,7 @@ pub enum Loaded {
 
 /// Reads config.toml. Runs once at startup, before the first frame.
 pub fn load() -> Loaded {
-    let path = readable(config_dir(), old_config_dir()).join("config.toml");
+    let path = config_path();
     match std::fs::read_to_string(&path) {
         Err(_) => Loaded::FirstLaunch,
         Ok(src) => match parse(&path, &src) {
@@ -353,6 +326,8 @@ mod tests {
         assert_eq!(cfg.theme.dark, "dark");
         assert_eq!(cfg.font.size, 15.0);
         assert_eq!(cfg.font.family, "JetBrains Mono");
+        assert_eq!(cfg.cli, CliCfg::default());
+        assert!(!cfg.update.check);
     }
 
     #[test]

@@ -142,7 +142,7 @@ pub enum Effect {
     /// could not show.
     Prompt(Confirm, String, Then<Result<Option<String>, String>>),
     /// Check for a newer release and ask in NSH's update window, which downloads it, installs
-    /// it and restarts NsVim. `quiet`: a check at startup, which shows nothing when NsVim is
+    /// it and restarts Panda Desktop Next. `quiet`: a check at startup, which shows nothing when the app is
     /// up to date or the check fails, and installs on quit once the user chose automatic
     /// updates.
     PromptUpdate {

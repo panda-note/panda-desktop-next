@@ -1,28 +1,11 @@
 {
-  "name": "NsVim",
-  "id": "dev.nsvim.app",
+  "name": "Panda Desktop Next",
+  "id": "org.panda-note.desktop-next",
   "version": "0.2.5",
   "build": 1,
   "nsh": ">=0.7",
   "theme": "theme.json",
-  "updater": { "github": "huacnlee/nsvim" },
-  "fileTypes": [
-    {
-      "name": "Text",
-      "role": "editor",
-      "contentTypes": ["public.text", "public.source-code", "public.script", "public.json", "public.xml", "public.yaml", "net.daringfireball.markdown"],
-      "mimeTypes": ["text/plain", "text/markdown", "text/x-rust", "application/json", "application/toml", "application/x-yaml", "application/xml"]
-    },
-    {
-      "name": "Source code",
-      "role": "editor",
-      "extensions": [
-        "txt", "md", "markdown", "rs", "toml", "lock", "json", "jsonc", "yaml", "yml", "xml", "ts", "tsx", "js", "jsx", "mjs", "cjs",
-        "css", "scss", "html", "py", "rb", "go", "c", "h", "cc", "cpp", "hpp", "java", "kt", "swift", "sh", "bash", "zsh", "fish",
-        "lua", "sql", "ini", "conf", "cfg", "log", "csv", "zig", "nix", "vim", "ex", "exs", "erl", "hs", "ml", "php", "dart", "proto"
-      ]
-    }
-  ],
+  "updater": { "github": "panda-note/panda-desktop-next" },
   "dependencies": {
     "nsvim-native": { "path": "ext/nsvim-native" }
   }

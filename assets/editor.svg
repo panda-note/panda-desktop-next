@@ -1,10 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="nsvim">
-  <rect width="128" height="128" rx="28" fill="#0E1016"/>
-  <rect x="0.5" y="0.5" width="127" height="127" rx="27.5" fill="none" stroke="#2E3448"/>
-  <g fill="none" stroke-linecap="round" stroke-width="16">
-    <line x1="39" y1="34" x2="39" y2="94" stroke="#6C9EFF"/>
-    <line x1="89" y1="34" x2="89" y2="94" stroke="#A7D46F"/>
-    <line x1="39" y1="34" x2="89" y2="94" stroke="#0E1016" stroke-width="28"/>
-    <line x1="39" y1="34" x2="89" y2="94" stroke="#FFFFFF"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Panda Desktop">
+  <rect width="128" height="128" rx="28" fill="#10151C"/>
+  <rect x="0.5" y="0.5" width="127" height="127" rx="27.5" fill="none" stroke="#29333A"/>
+  <circle cx="43" cy="39" r="18" fill="#F5F5F0"/>
+  <circle cx="85" cy="39" r="18" fill="#F5F5F0"/>
+  <path d="M20 64c0-24 18-42 44-42s44 18 44 42-18 43-44 43S20 88 20 64Z" fill="#F5F5F0"/>
+  <ellipse cx="45" cy="61" rx="12" ry="16" transform="rotate(22 45 61)" fill="#1B2229"/>
+  <ellipse cx="83" cy="61" rx="12" ry="16" transform="rotate(-22 83 61)" fill="#1B2229"/>
+  <circle cx="48" cy="62" r="4" fill="#F5F5F0"/>
+  <circle cx="80" cy="62" r="4" fill="#F5F5F0"/>
+  <path d="M57 78c0-4 3-7 7-7s7 3 7 7-3 7-7 7-7-3-7-7Z" fill="#1B2229"/>
+  <path d="M64 84c-2 7-8 10-14 8m14-8c2 7 8 10 14 8" fill="none" stroke="#1B2229" stroke-width="3" stroke-linecap="round"/>
 </svg>

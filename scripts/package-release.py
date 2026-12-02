@@ -9,7 +9,7 @@ them into one `SHA256SUMS`.
 The window updates itself with NSH's updater (`nsh.json` `"updater"`). It reads
 `nsh/assets/nsh-updater.json`, which `nsh package` writes and this script writes the same way.
 NSH's updater takes an archive that holds one folder, the app, named
-`NsVim-<version>-<os>-<arch>`. So each platform also gets that archive, which
+`PandaDesktopNext-<version>-<os>-<arch>`. So each platform also gets that archive, which
 `nsh update-manifest` lists in `latest.json`. The installers keep reading the first archive.
 """
 import argparse
@@ -34,7 +34,9 @@ TARGETS = {
     "aarch64-unknown-linux-gnu": "linux",
     "x86_64-pc-windows-msvc": "windows",
 }
-APP_ID = "dev.nsvim.app"
+APP = json.loads((ROOT / "nsh.json").read_text())
+APP_ID = APP["id"]
+APP_NAME = APP["name"]
 # NSH 0.7 needs macOS 14 (`nsh package` writes the same minimum).
 MACOS_MINIMUM = "14.0"
 # NSH's names of the platforms (`nsh_updater::platform()`), for the updater's archives.
@@ -49,15 +51,14 @@ UPDATER_PLATFORMS = {
 
 def updater_config(version):
     """What `nsh package` writes as `nsh-updater.json` (`nsh_updater::Config`), from nsh.json."""
-    app = json.loads((ROOT / "nsh.json").read_text())
-    updater = app.get("updater")
+    updater = APP.get("updater")
     if not updater:
         return None
-    config = {"id": app.get("id", APP_ID), "version": version, "name": app.get("name", "NsVim")}
+    config = {"id": APP_ID, "version": version, "name": APP_NAME}
     for key in ("github", "url", "channels", "publicKey"):
         if key in updater:
             config[key] = updater[key]
-    config["build"] = app.get("build", 1)
+    config["build"] = APP.get("build", 1)
     return json.dumps(config, separators=(",", ":"))
 
 
@@ -71,8 +72,8 @@ def interface(nsh_dir, stage, version):
     shutil.copytree(nsh_dir, stage, ignore=shutil.ignore_patterns("*.js.map"))
     # The runner reads the window title from `name`. `nsh build` writes only the id.
     app = json.loads((stage / "app.json").read_text()) if (stage / "app.json").is_file() else {}
-    app.setdefault("id", APP_ID)
-    app.setdefault("name", "NsVim")
+    app["id"] = APP_ID
+    app["name"] = APP_NAME
     (stage / "app.json").write_text(json.dumps(app, separators=(",", ":")))
     config = updater_config(version)
     if config:
@@ -85,7 +86,7 @@ def desktop_entry():
     text = (ROOT / "assets/editor.desktop").read_text()
     for old, new in (
         ("Exec=editor %F", "Exec=nsvim %F"),
-        ("Name=editor", "Name=NsVim"),
+        ("Name=editor", f"Name={APP_NAME}"),
         ("Icon=editor", "Icon=nsvim"),
         ("StartupWMClass=editor", f"StartupWMClass={APP_ID}"),
     ):
@@ -145,7 +146,7 @@ def windows_icon(exe, ico):
 
 
 def macos_app(stage, binary, nsh_dir, version):
-    app = stage / "NsVim.app"
+    app = stage / "PandaDesktopNext.app"
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
@@ -158,8 +159,8 @@ def macos_app(stage, binary, nsh_dir, version):
             {
                 "CFBundleDevelopmentRegion": "en",
                 "CFBundleIdentifier": APP_ID,
-                "CFBundleName": "NsVim",
-                "CFBundleDisplayName": "NsVim",
+                "CFBundleName": APP_NAME,
+                "CFBundleDisplayName": APP_NAME,
                 "CFBundleExecutable": "nsvim",
                 "CFBundleIconFile": "nsvim.icns",
                 "CFBundlePackageType": "APPL",
@@ -247,7 +248,7 @@ def package(binary, tui_binary, nsh_dir, output, version, target):
         write(archive, stage)
         if updater_config(version):
             root, keep = updater_layout(platform)
-            update = output / f"NsVim-{version}-{UPDATER_PLATFORMS[target]}.{extension}"
+            update = output / f"PandaDesktopNext-{version}-{UPDATER_PLATFORMS[target]}.{extension}"
             write(update, stage, root, keep)
             print(update)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()

@@ -15,14 +15,14 @@ fn message(app: &App) -> String {
 }
 
 fn release() -> Release {
-    Release { version: "9.0.0".into(), url: "https://github.com/huacnlee/nsvim/releases/tag/v9.0.0".into() }
+    Release { version: "9.0.0".into(), url: "https://github.com/panda-note/panda-desktop-next/releases/tag/v9.0.0".into() }
 }
 
 #[test]
 fn a_found_release_is_announced_and_kept_for_update() {
     let mut a = app();
     a.event(Event::Update(Checked { result: Ok(Some(release())), manual: false }), &mut Tx::new());
-    assert!(message(&a).contains("NsVim 9.0.0 is available"), "{}", message(&a));
+    assert!(message(&a).contains("Panda Desktop Next 9.0.0 is available"), "{}", message(&a));
     assert!(message(&a).contains(":Update"));
     assert_eq!(a.update, Some(release()));
 }
@@ -61,7 +61,7 @@ fn a_test_build_is_not_replaced() {
 fn only_the_window_of_an_installed_copy_uses_the_nsh_updater() {
     use crate::app::update::native_updates;
     use std::path::Path;
-    let mac = Path::new("/Users/me/Applications/NsVim.app/Contents/MacOS/nsvim");
+    let mac = Path::new("/Users/me/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim");
     assert!(native_updates(Some(mac), false, "macos"));
     // The terminal editor keeps `:Update` with the install script.
     assert!(!native_updates(Some(mac), true, "macos"));

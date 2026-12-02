@@ -31,9 +31,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 case "$url" in
-  https://github.com/huacnlee/nsvim/releases/latest)
-    printf '%s' "https://github.com/huacnlee/nsvim/releases/tag/v$MOCK_LATEST"; exit 0 ;;
-  https://github.com/huacnlee/nsvim/releases/download/*) ;;
+  https://github.com/panda-note/panda-desktop-next/releases/latest)
+    printf '%s' "https://github.com/panda-note/panda-desktop-next/releases/tag/v$MOCK_LATEST"; exit 0 ;;
+  https://github.com/panda-note/panda-desktop-next/releases/download/*) ;;
   *) echo "unexpected URL: $url" >&2; exit 2 ;;
 esac
 file="$FIXTURES/${url##*/}"
@@ -52,13 +52,13 @@ sha256() {
 }
 
 # release TARGET [unsafe|link|no-bundle|old-app]: write the archive for TARGET and its SHA256SUMS.
-# old-app: a macOS release from before the bundle was NsVim.app.
+# old-app: a macOS release from before the bundle was PandaDesktopNext.app.
 release() {
   rm -rf "$root/stage" && mkdir -p "$root/stage/pack"
   pack="$root/stage/pack"
   case "$1" in
     *apple-darwin)
-      bundle=NsVim.app
+      bundle=PandaDesktopNext.app
       if [ "${2:-}" = old-app ]; then bundle=nsvim.app; fi
       contents="$pack/$bundle/Contents"
       mkdir -p "$contents/MacOS" "$contents/Resources/nsh"
@@ -71,7 +71,7 @@ release() {
       printf '#!/bin/sh\necho "nsvim %s"\n' "$version" > "$pack/nsvim"
       chmod 755 "$pack/nsvim"
       echo bytecode > "$pack/nsh/bundle.nshc"
-      echo '{"id":"dev.nsvim.app"}' > "$pack/nsh/app.json"
+      echo '{"id":"org.panda-note.desktop-next"}' > "$pack/nsh/app.json"
       printf '[Desktop Entry]\nName=nsvim\nExec=nsvim %%F\nIcon=nsvim\n' > "$pack/packaging/nsvim.desktop"
       echo '<svg/>' > "$pack/packaging/nsvim.svg"
       echo license > "$pack/LICENSE" ;;
@@ -205,12 +205,12 @@ MOCK_OS=Darwin MOCK_ARCH=arm64; export MOCK_OS MOCK_ARCH
 run_install --dir "$dest"
 check "$name" '[ "$status" -eq 0 ]' &&
   run_install --dir "$dest" &&
-  check "$name" '[ "$status" -eq 0 ] && [ -f "$dest/NsVim.app/Contents/Resources/nsh/bundle.nshc" ]' &&
-  check "$name" '[ "$(ls -A "$dest")" = NsVim.app ]' &&
+  check "$name" '[ "$status" -eq 0 ] && [ -f "$dest/PandaDesktopNext.app/Contents/Resources/nsh/bundle.nshc" ]' &&
+  check "$name" '[ "$(ls -A "$dest")" = PandaDesktopNext.app ]' &&
   check "$name" '[ "$("$root/home/.local/bin/nsvim")" = "nsvim $version" ]' &&
-  check "$name" 'grep -q "run: $dest/NsVim.app/Contents/MacOS/nsvim \." "$root/out"' && ok "$name"
+  check "$name" 'grep -q "run: $dest/PandaDesktopNext.app/Contents/MacOS/nsvim \." "$root/out"' && ok "$name"
 
-name='macOS upgrade from nsvim.app to NsVim.app'
+name='macOS upgrade from nsvim.app to PandaDesktopNext.app'
 fresh
 release aarch64-apple-darwin old-app
 MOCK_OS=Darwin MOCK_ARCH=arm64; export MOCK_OS MOCK_ARCH
@@ -218,7 +218,7 @@ run_install --dir "$dest"
 check "$name" '[ "$status" -eq 0 ] && [ -d "$dest/nsvim.app" ]' &&
   release aarch64-apple-darwin &&
   run_install --dir "$dest" &&
-  check "$name" '[ "$status" -eq 0 ] && [ "$(ls -A "$dest")" = NsVim.app ]' &&
+  check "$name" '[ "$status" -eq 0 ] && [ "$(ls -A "$dest")" = PandaDesktopNext.app ]' &&
   check "$name" '[ "$("$root/home/.local/bin/nsvim")" = "nsvim $version" ]' && ok "$name"
 
 name='the command on PATH, in --bin-dir'
@@ -268,15 +268,16 @@ if command -v python3 >/dev/null; then
   echo bytecode > "$root/stage/build/nsh/bundle.nshc"
   echo 'export {}' > "$root/stage/build/nsh/bundle.js"
   echo "{}" > "$root/stage/build/nsh/bundle.js.map"
-  echo '{"id":"dev.nsvim.app"}' > "$root/stage/build/nsh/app.json"
+  echo '{"id":"dev.nsvim.next"}' > "$root/stage/build/nsh/app.json"
   TMPDIR="$root/tmp" python3 "$here/package-release.py" --target x86_64-unknown-linux-gnu --version "$version" \
     --binary "$root/stage/build/nsvim" --nsh "$root/stage/build/nsh" --output "$root/fixtures" > "$root/out" 2>&1
   mv "$root/fixtures/nsvim-$version-x86_64-unknown-linux-gnu.tar.gz.sha256" "$root/fixtures/SHA256SUMS"
   run_install --dir "$dest"
   check "$name" '[ "$status" -eq 0 ] && [ "$("$dest/share/nsvim/nsvim")" = packaged ]' &&
     check "$name" '[ -f "$dest/share/nsvim/nsh/bundle.nshc" ] && [ -f "$dest/share/nsvim/nsh/bundle.js" ] && [ ! -e "$dest/share/nsvim/nsh/bundle.js.map" ]' &&
-    check "$name" 'grep -q "\"name\":\"NsVim\"" "$dest/share/nsvim/nsh/app.json"' &&
-    check "$name" 'grep -qx "StartupWMClass=dev.nsvim.app" "$dest/share/applications/nsvim.desktop"' &&
+    check "$name" 'grep -q "\"name\":\"Panda Desktop Next\"" "$dest/share/nsvim/nsh/app.json"' &&
+    check "$name" 'grep -q "\"id\":\"org.panda-note.desktop-next\"" "$dest/share/nsvim/nsh/app.json"' &&
+    check "$name" 'grep -qx "StartupWMClass=org.panda-note.desktop-next" "$dest/share/applications/nsvim.desktop"' &&
     check "$name" 'grep -qx "Icon=nsvim" "$dest/share/applications/nsvim.desktop"' && ok "$name"
 else
   printf 'SKIP %s: python3 is not installed\n' "$name"

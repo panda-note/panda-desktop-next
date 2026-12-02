@@ -1,6 +1,9 @@
-# Install NsVim
+# Install Panda Desktop Next
 
-Releases are at <https://github.com/huacnlee/nsvim/releases>. The installers download a release
+These installers are for Panda Desktop Next, a Panda Server notes workspace built on the
+NsVim native app. The Code editor workspace remains available in the app.
+
+Panda Desktop Next releases are at <https://github.com/panda-note/panda-desktop-next/releases>. The installers download a release
 and verify it with the release's `SHA256SUMS` before they install it. They run as the current
 user and do not need administrator access.
 
@@ -13,13 +16,13 @@ Release builds are for:
 ## macOS and Linux
 
 ```sh
-curl -fsSL https://huacnlee.github.io/nsvim/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.sh | sh
 ```
 
 The same POSIX shell installer finds macOS or Linux and the CPU. Give options after `sh -s --`:
 
 ```sh
-curl -fsSL https://huacnlee.github.io/nsvim/install.sh | sh -s -- --version 0.4.0 --dir ~/opt
+curl -fsSL https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.sh | sh -s -- --version 0.4.0 --dir ~/opt
 ```
 
 | Option | Variable | Default |
@@ -37,8 +40,8 @@ To upgrade, run the installer again. Close NsVim first.
 
 ### What the installer puts on macOS
 
-- `~/Applications/NsVim.app`: the app. Open it from Finder or Launchpad. The program is
-  `~/Applications/NsVim.app/Contents/MacOS/nsvim`.
+- `~/Applications/PandaDesktopNext.app`: the app. Open it from Finder or Launchpad. The program is
+  `~/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim`.
 
 The release app has an ad hoc signature. It does not have a Developer ID signature, and Apple did
 not notarize it. `curl` does not mark the download as quarantined, so macOS opens the app. The
@@ -82,13 +85,13 @@ Scripts and AI agents do not see shell aliases. They run `nsvim`, or the program
 ## Windows
 
 ```powershell
-irm https://huacnlee.github.io/nsvim/install.ps1 | iex
+irm https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.ps1 | iex
 ```
 
 To give options, download the script and run it:
 
 ```powershell
-Invoke-WebRequest https://huacnlee.github.io/nsvim/install.ps1 -OutFile "$env:TEMP\nsvim-install.ps1"
+Invoke-WebRequest https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.ps1 -OutFile "$env:TEMP\panda-desktop-install.ps1"
 & "$env:TEMP\nsvim-install.ps1" -Version 0.4.0 -InstallDir "$env:LOCALAPPDATA\Programs\nsvim"
 ```
 
@@ -139,7 +142,7 @@ You need Rust, the [NSH CLI](https://nsh.dev/docs/installation) 0.7, and on Linu
 development packages (`libgtk-4-dev` on Debian and Ubuntu).
 
 ```sh
-git clone https://github.com/huacnlee/nsvim && cd nsvim
+git clone https://github.com/panda-note/panda-desktop-next && cd panda-desktop-next
 cargo build --release --locked
 nsh build --release -o target/release/nsh
 target/release/nsvim .
@@ -160,7 +163,7 @@ Each release has these archives and one `SHA256SUMS` file:
 | --- | --- |
 | `nsvim-VERSION-x86_64-unknown-linux-gnu.tar.gz` | `nsvim`, `nsh/`, `packaging/nsvim.desktop`, `packaging/nsvim.svg`, `LICENSE`, `README.md` |
 | `nsvim-VERSION-aarch64-unknown-linux-gnu.tar.gz` | the same, for ARM64 |
-| `nsvim-VERSION-aarch64-apple-darwin.tar.gz` | `NsVim.app` (the interface is in `Contents/Resources/nsh/`), `LICENSE`, `README.md` |
+| `nsvim-VERSION-aarch64-apple-darwin.tar.gz` | `PandaDesktopNext.app` (the interface is in `Contents/Resources/nsh/`), `LICENSE`, `README.md` |
 | `nsvim-VERSION-x86_64-apple-darwin.tar.gz` | the same, for Intel |
 | `nsvim-VERSION-x86_64-pc-windows-msvc.zip` | `nsvim.exe`, `nsh\`, `LICENSE`, `README.md` |
 
@@ -176,7 +179,7 @@ that link with its script.
 
 Close NsVim, then remove what the installer added:
 
-- macOS: `~/Applications/NsVim.app`.
+- macOS: `~/Applications/PandaDesktopNext.app`.
 - Linux: under the prefix, `share/nsvim/`, `share/applications/nsvim.desktop` and
   `share/icons/hicolor/scalable/apps/nsvim.svg`.
 - Windows: the install folder and the NsVim Start menu shortcut.

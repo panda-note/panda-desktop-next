@@ -1,9 +1,21 @@
 # Configuration
 
-NsVim reads `~/.config/nsvim/config.toml` at startup. On the first start, NsVim copies an older
-`~/.config/editor` folder there once. The first launch writes it, at the
-end of setup. `:Setup` opens App Setup, from this file. Settings (`:Settings`) edits it over the whole window. A change applies at once and
-goes to the file at once. A missing key takes its default, so a file can hold only what you change.
+NsVim Next reads its settings from the following paths by default.
+
+| Platform | Path |
+| --- | --- |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/nsvim-next/config.toml` |
+| macOS | `~/Library/Application Support/nsvim-next/config.toml` |
+| Windows | `%APPDATA%\nsvim-next\config.toml` |
+
+The first launch writes the file at the end of setup. To bring your preferences from NsVim,
+copy its `config.toml` to the new folder and review the
+`[cli]` and `[update]` options before starting. `:Setup` reopens Setup and `:Settings` edits the file.
+A change applies at once. A missing key takes its default.
+
+Set `NSVIM_NEXT_HOME` to an absolute folder path to keep settings in its `config` subfolder
+and sessions, undo and recovery data in its `state` subfolder. Use the same value for `ctl`
+and `mcp` so they can find the editor. An unset or relative value uses the platform defaults.
 
 ## Every option
 
@@ -65,10 +77,13 @@ double_click = true
 right_click = false      # right-click opens a context menu
 
 [cli]                    # what setup's terminal step did
-editor_env = true        # $EDITOR and $VISUAL name the program by its full path
-git = true               # git's editor, by the full path too
+editor_env = false       # $EDITOR and $VISUAL name the program by its full path
+git = false              # git's editor, by the full path too
 default_app = false      # Linux: the default app for the file types in editor.desktop
-vim_aliases = true       # nvim, vim and vi open NsVim (shell aliases), \nvim runs Neovim
+vim_aliases = false      # nvim, vim and vi open NsVim (shell aliases), \nvim runs Neovim
+
+[update]
+check = false            # look for upstream releases at startup
 ```
 
 ## Themes

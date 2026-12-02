@@ -9,10 +9,10 @@
 use std::path::{Path, PathBuf};
 
 /// The latest release on GitHub.
-pub const LATEST: &str = "https://api.github.com/repos/huacnlee/nsvim/releases/latest";
+pub const LATEST: &str = "https://api.github.com/repos/panda-note/panda-desktop-next/releases/latest";
 /// The install scripts the README gives.
-pub const INSTALL_SH: &str = "https://huacnlee.github.io/nsvim/install.sh";
-pub const INSTALL_PS1: &str = "https://huacnlee.github.io/nsvim/install.ps1";
+pub const INSTALL_SH: &str = "https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.sh";
+pub const INSTALL_PS1: &str = "https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.ps1";
 /// Seconds between two automatic checks.
 pub const EVERY: u64 = 24 * 60 * 60;
 
@@ -76,7 +76,7 @@ pub fn release(json: &str, current: &str) -> Result<Option<Release>, String> {
     }
     Ok(Some(Release {
         version: tag.trim_start_matches('v').to_string(),
-        url: v["html_url"].as_str().unwrap_or("https://github.com/huacnlee/nsvim/releases/latest").to_string(),
+        url: v["html_url"].as_str().unwrap_or("https://github.com/panda-note/panda-desktop-next/releases/latest").to_string(),
     }))
 }
 
@@ -89,30 +89,34 @@ pub fn due(last: Option<u64>, now: u64) -> bool {
 /// Where the install script put nsvim, read from the running executable.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Installed {
-    /// `install.sh`: `NSVIM_INSTALL_DIR` is `dir` (the folder holding `nsvim.app` on macOS,
+    /// `install.sh`: `NSVIM_INSTALL_DIR` is `dir` (the folder holding the app bundle on macOS,
     /// the prefix holding `share/nsvim` on Linux).
     Unix { dir: PathBuf },
     /// `install.ps1`: the folder holding `nsvim.exe`.
     Windows { dir: PathBuf },
 }
 
-/// The macOS app bundle the install script writes. Releases before it named it `nsvim.app`.
-pub const MACOS_APP: &str = "NsVim.app";
+/// The macOS app bundle the install script writes.
+pub const MACOS_APP: &str = "PandaDesktopNext.app";
 
-/// How `exe` was installed, when the install script installed it: `NsVim.app/Contents/MacOS/nsvim`
+/// How `exe` was installed, when the install script installed it: `PandaDesktopNext.app/Contents/MacOS/nsvim`
 /// on macOS, `<prefix>/share/nsvim/nsvim` on Linux, a folder with `nsvim.exe` and `nsh\` on
 /// Windows. `None` for anything else (a build, a package manager's copy), which must update the
 /// way it was installed.
 pub fn installed(exe: &Path, os: &str) -> Option<Installed> {
+    if crate::app::setup::dev_path(exe) {
+        return None;
+    }
     let name = exe.file_name()?.to_str()?;
     let dir = exe.parent()?;
     match os {
         "macos" => {
             let app = dir.parent()?.parent()?;
-            let ok = name == "nsvim"
-                && dir.file_name()? == "MacOS"
-                && dir.parent()?.file_name()? == "Contents"
-                && app.file_name()?.to_str()?.eq_ignore_ascii_case(MACOS_APP);
+            let app_name = app.file_name()?.to_str()?;
+            let known_bundle = app_name.eq_ignore_ascii_case(MACOS_APP)
+                || app_name.eq_ignore_ascii_case("NsVim.app")
+                || app_name.eq_ignore_ascii_case("nsvim.app");
+            let ok = name == "nsvim" && dir.file_name()? == "MacOS" && dir.parent()?.file_name()? == "Contents" && known_bundle;
             ok.then_some(Installed::Unix { dir: app.parent()?.to_path_buf() })
         }
         "windows" => (name.eq_ignore_ascii_case("nsvim.exe") && dir.join("nsh").join("bundle.nshc").is_file())
@@ -125,8 +129,7 @@ pub fn installed(exe: &Path, os: &str) -> Option<Installed> {
     }
 }
 
-/// The program to start after the update. On macOS the install script writes `NsVim.app`, which
-/// replaces an older `nsvim.app`, so the program is started from the new bundle.
+/// The program to start after the update. On macOS the installer writes the Panda bundle name.
 pub fn relaunch(at: &Installed, exe: &Path, os: &str) -> PathBuf {
     match at {
         Installed::Unix { dir } if os == "macos" => dir.join(MACOS_APP).join("Contents/MacOS/nsvim"),
@@ -268,11 +271,10 @@ mod tests {
 
     #[test]
     fn reads_the_latest_release() {
-        let json =
-            r#"{"tag_name":"v0.2.0","html_url":"https://github.com/huacnlee/nsvim/releases/tag/v0.2.0","draft":false,"prerelease":false}"#;
+        let json = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/panda-note/panda-desktop-next/releases/tag/v0.2.0","draft":false,"prerelease":false}"#;
         assert_eq!(
             release(json, "0.1.0").unwrap(),
-            Some(Release { version: "0.2.0".into(), url: "https://github.com/huacnlee/nsvim/releases/tag/v0.2.0".into() })
+            Some(Release { version: "0.2.0".into(), url: "https://github.com/panda-note/panda-desktop-next/releases/tag/v0.2.0".into() })
         );
         assert_eq!(release(json, "0.2.0").unwrap(), None);
         let pre = json.replace("\"prerelease\":false", "\"prerelease\":true");
@@ -299,6 +301,10 @@ mod tests {
             installed(Path::new("/Users/a/Applications/NsVim.app/Contents/MacOS/nsvim"), "macos"),
             Some(Installed::Unix { dir: "/Users/a/Applications".into() })
         );
+        assert_eq!(
+            installed(Path::new("/Users/a/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim"), "macos"),
+            Some(Installed::Unix { dir: "/Users/a/Applications".into() })
+        );
         assert_eq!(installed(Path::new("/Users/a/Applications/Other.app/Contents/MacOS/nsvim"), "macos"), None);
         assert_eq!(
             installed(Path::new("/home/a/.local/share/nsvim/nsvim"), "linux"),
@@ -314,13 +320,17 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("nsh")).unwrap();
         std::fs::write(dir.path().join("nsh").join("bundle.nshc"), b"").unwrap();
         assert_eq!(installed(&exe, "windows"), Some(Installed::Windows { dir: dir.path().to_path_buf() }));
+        let dev = dir.path().join("target/release");
+        std::fs::create_dir_all(dev.join("nsh")).unwrap();
+        std::fs::write(dev.join("nsh/bundle.nshc"), b"").unwrap();
+        assert_eq!(installed(&dev.join("nsvim.exe"), "windows"), None);
     }
 
     #[test]
     fn restarts_from_the_bundle_the_install_script_writes() {
         let at = Installed::Unix { dir: "/Users/a/Applications".into() };
         let old = Path::new("/Users/a/Applications/nsvim.app/Contents/MacOS/nsvim");
-        assert_eq!(relaunch(&at, old, "macos"), PathBuf::from("/Users/a/Applications/NsVim.app/Contents/MacOS/nsvim"));
+        assert_eq!(relaunch(&at, old, "macos"), PathBuf::from("/Users/a/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim"));
         let at = Installed::Unix { dir: "/home/a/.local".into() };
         let exe = Path::new("/home/a/.local/share/nsvim/nsvim");
         assert_eq!(relaunch(&at, exe, "linux"), exe);

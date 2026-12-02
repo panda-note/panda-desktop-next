@@ -15,7 +15,6 @@ pub mod highlight;
 pub mod ime;
 pub mod ipc;
 pub mod keys;
-pub mod migrate;
 pub mod model;
 pub mod services;
 pub mod store;

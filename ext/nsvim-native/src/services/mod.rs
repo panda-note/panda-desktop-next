@@ -109,8 +109,6 @@ pub enum Event {
     Config(Result<crate::config::Config, String>),
     /// What the first-launch setup asked about this machine.
     Setup(probe::Answer),
-    /// The old folders were copied to the new names: the line to show.
-    Migrated(String),
     /// A change to the project's files that the tree asked for is done, or failed.
     FsDone {
         op: io::FsOp,
@@ -305,14 +303,6 @@ impl Services {
 
     pub fn grep(&self, pattern: String, generation: u64) {
         let _ = self.grep.send(grep::Job { pattern, generation });
-    }
-
-    /// Copies the folders of the old name to the new one. The file worker runs it before any
-    /// later job, so files open after the copy.
-    pub fn migrate(&self, m: crate::migrate::Migration) {
-        if !m.is_empty() {
-            let _ = self.io.send(io::Job::Migrate(m));
-        }
     }
 
     /// Finds what the setup screen needs about this machine. Sends `Event::Setup`.

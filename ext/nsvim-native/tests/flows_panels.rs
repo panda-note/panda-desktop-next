@@ -307,8 +307,7 @@ fn the_look_cards_in_a_row_have_one_height() {
     }
 }
 
-/// The terminal step offers `nvim`, `vim` and `vi` aliases, shows the line it adds, and drops it when
-/// the switch goes off.
+/// The terminal step previews the alias line when the user enables it.
 #[test]
 fn the_terminal_step_offers_nvim_vim_and_vi_aliases() {
     // This test runs from target/debug. A development build has no terminal step.
@@ -329,27 +328,26 @@ fn the_terminal_step_offers_nvim_vim_and_vi_aliases() {
         _ => false,
     });
     let alias = |s: &nsh_testing::Screen| s.texts().iter().any(|t| t.contains("alias nvim=") && t.contains(" vim=") && t.contains(" vi="));
-    assert!(alias(f.ui.screen()), "the alias line shows: {:?}", f.ui.screen().texts());
+    assert!(!alias(f.ui.screen()), "the alias line starts hidden: {:?}", f.ui.screen().texts());
     let on = |f: &common::Flow| {
         f.read(|a| match &a.screen {
             Screen::Setup(s) => s.cfg.cli.vim_aliases,
             _ => true,
         })
     };
-    // Under load, a press can reach the row while the step builds again. Press again only
-    // while the switch is still on, so a second press never turns it back on.
+    // Under load, a press can reach the row while the step builds again.
     for _ in 0..3 {
         f.ui.press("label:Open NsVim with nvim, vim and vi").unwrap();
         let t = std::time::Instant::now();
-        while on(&f) && t.elapsed() < std::time::Duration::from_secs(1) {
+        while !on(&f) && t.elapsed() < std::time::Duration::from_secs(1) {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        if !on(&f) {
+        if on(&f) {
             break;
         }
     }
-    assert!(!on(&f), "the press turns the aliases off");
-    f.ui.wait_until("no alias line", std::time::Duration::from_secs(2), |s| !alias(s)).unwrap();
+    assert!(on(&f), "the press turns the aliases on");
+    f.ui.wait_until("alias line", std::time::Duration::from_secs(2), alias).unwrap();
 }
 
 /// A long project path over a narrow tree stays inside its header, with padding before the

@@ -12,6 +12,7 @@ mod find;
 mod icon;
 mod main_menu;
 mod overlays;
+mod panda;
 mod settings;
 mod setup;
 mod status;
@@ -32,6 +33,7 @@ pub use find::*;
 pub use icon::*;
 pub use main_menu::*;
 pub use overlays::*;
+pub use panda::*;
 pub use settings::*;
 pub use setup::*;
 pub use status::*;
@@ -55,6 +57,7 @@ pub fn register(registry: &mut Registry) {
         .module::<Find>()
         .module::<SettingsPage>()
         .module::<SetupFlow>()
+        .module::<Panda>()
         .module::<Welcome>();
 }
 

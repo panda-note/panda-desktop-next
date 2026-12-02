@@ -51,11 +51,17 @@ impl Response {
     }
 }
 
-/// `$XDG_RUNTIME_DIR/nsvim`, or a folder per user under the temp folder.
+/// `$XDG_RUNTIME_DIR/nsvim-next`, or a folder per user under the temp folder.
 pub fn runtime_dir() -> PathBuf {
+    let mut name = crate::config::NAME.to_string();
+    if let Some(home) = crate::config::preview_home() {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        home.hash(&mut h);
+        name.push_str(&format!("-{:016x}", h.finish()));
+    }
     match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(d) if !d.is_empty() => PathBuf::from(d).join(crate::config::NAME),
-        _ => std::env::temp_dir().join(format!("{}-{}", crate::config::NAME, user_id())),
+        Some(d) if !d.is_empty() => PathBuf::from(d).join(name),
+        _ => std::env::temp_dir().join(format!("{name}-{}", user_id())),
     }
 }
 

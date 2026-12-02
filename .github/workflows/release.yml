@@ -153,7 +153,7 @@ jobs:
             case "$target" in
               *windows*) archive="dist/nsvim-$RELEASE_VERSION-$target.zip"; need="nsvim.exe nsvim-tui.exe nsh/bundle.nshc nsh/bundle.js nsh/app.json nsh/icon.ico" ;;
               *apple-darwin) archive="dist/nsvim-$RELEASE_VERSION-$target.tar.gz"
-                need="NsVim.app/Contents/MacOS/nsvim NsVim.app/Contents/Info.plist NsVim.app/Contents/Resources/nsh/bundle.nshc NsVim.app/Contents/Resources/nsh/bundle.js" ;;
+                need="PandaDesktopNext.app/Contents/MacOS/nsvim PandaDesktopNext.app/Contents/Info.plist PandaDesktopNext.app/Contents/Resources/nsh/bundle.nshc PandaDesktopNext.app/Contents/Resources/nsh/bundle.js" ;;
               *) archive="dist/nsvim-$RELEASE_VERSION-$target.tar.gz"; need="nsvim nsh/bundle.nshc nsh/bundle.js packaging/nsvim.desktop packaging/nsvim.svg" ;;
             esac
             python - "$archive" $need <<'PY'
@@ -171,7 +171,7 @@ jobs:
               rm -rf check && mkdir check
               tar -xzf "dist/nsvim-$RELEASE_VERSION-$target.tar.gz" -C check
               program=check/nsvim
-              if [ "$RUNNER_OS" = macOS ]; then program=check/NsVim.app/Contents/MacOS/nsvim; fi
+              if [ "$RUNNER_OS" = macOS ]; then program=check/PandaDesktopNext.app/Contents/MacOS/nsvim; fi
               test "$("$program" --version)" = "nsvim $RELEASE_VERSION"
             fi
           done
@@ -186,8 +186,8 @@ jobs:
           import os, tarfile, zipfile
           from pathlib import Path
           version = os.environ['RELEASE_VERSION']
-          # Windows globs ignore case, so match the prefix exactly to skip the nsvim CLI archive.
-          archives = sorted(a for a in Path('dist').iterdir() if a.name.startswith(f'NsVim-{version}-'))
+          # Skip the separate nsvim terminal editor archive.
+          archives = sorted(a for a in Path('dist').iterdir() if a.name.startswith(f'PandaDesktopNext-{version}-'))
           if not archives:
               raise SystemExit('dist has no update archive')
           for archive in archives:
@@ -247,8 +247,8 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
           export PATH="$HOME/.local/bin:$PATH"
           version="${RELEASE_TAG#v}"
-          test "$(ls dist/NsVim-"$version"-*.* | wc -l)" -eq 5
-          nsh update-manifest dist/NsVim-"$version"-*.* --out dist
+          test "$(ls dist/PandaDesktopNext-"$version"-*.* | wc -l)" -eq 5
+          nsh update-manifest dist/PandaDesktopNext-"$version"-*.* --out dist
           cat dist/latest.json
 
       - name: Publish the GitHub release
@@ -260,4 +260,4 @@ jobs:
           prerelease=()
           if [[ "$RELEASE_TAG" == *-* ]]; then prerelease+=(--prerelease); fi
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            --title "nsvim $RELEASE_TAG" "${prerelease[@]}" dist/*
+            --title "Panda Desktop Next $RELEASE_TAG" "${prerelease[@]}" dist/*

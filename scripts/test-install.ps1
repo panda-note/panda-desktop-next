@@ -20,14 +20,14 @@ $installerTestState = [PSCustomObject]@{
 
 function Invoke-RestMethod {
     param([string]$Uri)
-    if ($Uri -ne 'https://api.github.com/repos/huacnlee/nsvim/releases/latest') { throw "Unexpected API request: $Uri" }
+    if ($Uri -ne 'https://api.github.com/repos/panda-note/panda-desktop-next/releases/latest') { throw "Unexpected API request: $Uri" }
     $installerTestState.LatestCalls++
     return @{ tag_name = 'v0.4.0' }
 }
 
 function Invoke-WebRequest {
     param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
-    $prefix = 'https://github.com/huacnlee/nsvim/releases/download/'
+    $prefix = 'https://github.com/panda-note/panda-desktop-next/releases/download/'
     if (-not $Uri.StartsWith($prefix)) { throw "Unexpected download: $Uri" }
     $installerTestState.DownloadCalls++
     $file = Join-Path $testRoot ($Uri.Split('/')[-1])

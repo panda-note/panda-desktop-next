@@ -1,8 +1,8 @@
-# Install the published nsvim release for the current Windows user.
+# Install the published Panda Desktop Next release for the current Windows user.
 [CmdletBinding()]
 param(
     [string]$Version = $(if ($env:NSVIM_VERSION) { $env:NSVIM_VERSION } else { 'latest' }),
-    [string]$InstallDir = $(if ($env:NSVIM_INSTALL_DIR) { $env:NSVIM_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\nsvim' }),
+    [string]$InstallDir = $(if ($env:PANDA_DESKTOP_INSTALL_DIR) { $env:PANDA_DESKTOP_INSTALL_DIR } elseif ($env:NSVIM_INSTALL_DIR) { $env:NSVIM_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\Panda Desktop Next' }),
     # Leave the user PATH as it is. Then terminals and agents run nsvim.exe by its full path.
     [switch]$NoModifyPath = $($env:NSVIM_NO_MODIFY_PATH -eq '1')
 )
@@ -16,9 +16,9 @@ $target = switch ($architecture) {
     'ARM64' { throw 'Windows releases support x86_64 only. Build from source on ARM64.' }
     default { throw "Unsupported CPU architecture: $architecture" }
 }
-$repository = 'https://github.com/huacnlee/nsvim'
+$repository = 'https://github.com/panda-note/panda-desktop-next'
 if ($Version -eq 'latest') {
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/huacnlee/nsvim/releases/latest'
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/panda-note/panda-desktop-next/releases/latest'
     $Version = $release.tag_name
 }
 $Version = $Version -replace '^v', ''
@@ -32,7 +32,7 @@ $staged = Join-Path $parent ('.nsvim-install-' + [Guid]::NewGuid().ToString('N')
 $previous = "$staged-previous"
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    Write-Host "Downloading nsvim $Version for $target..."
+    Write-Host "Downloading Panda Desktop Next $Version for $target..."
     $archive = Join-Path $work $asset
     try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $archive
@@ -67,7 +67,7 @@ try {
         if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $InstallDir }
         throw "Could not replace $InstallDir."
     }
-    $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'NsVim.lnk'
+    $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Panda Desktop Next.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($startMenu)
     $shortcut.TargetPath = Join-Path $InstallDir 'nsvim.exe'
@@ -76,7 +76,7 @@ try {
     $icon = Join-Path $InstallDir 'nsh\icon.ico'
     $shortcut.IconLocation = if (Test-Path -LiteralPath $icon -PathType Leaf) { "$icon,0" } else { "$InstallDir\nsvim.exe,0" }
     $shortcut.Save()
-    Write-Host "Installed $InstallDir. Open NsVim from the Start menu."
+    Write-Host "Installed $InstallDir. Open Panda Desktop Next from the Start menu."
     # Put the folder on the user PATH, so terminals, TUIs and AI agents can run nsvim.
     if ($NoModifyPath) {
         Write-Host "The program is $(Join-Path $InstallDir 'nsvim.exe')."

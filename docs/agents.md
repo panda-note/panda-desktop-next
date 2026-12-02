@@ -16,7 +16,7 @@ Every running NsVim serves a socket for its project. Two commands of the NsVim p
 Agents and scripts do not see the shell aliases that setup makes (`nvim`, `vim`, `vi`). They
 run the program by its full path. `nvim --help` prints it. The examples use the Linux path of
 the installer, `~/.local/share/nsvim/nsvim`. On macOS, it is
-`~/Applications/NsVim.app/Contents/MacOS/nsvim`. Do not give an agent `nvim`: outside your
+`~/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim`. Do not give an agent `nvim`: outside your
 interactive shell, `nvim` is Neovim.
 
 ### Claude Code
@@ -126,7 +126,7 @@ off the UI thread. This works with any CLI, AI tools included:
 
 ## Safety
 
-- The socket is `$XDG_RUNTIME_DIR/nsvim/<project>.sock`, readable by your user only. There is
+- The socket is `$XDG_RUNTIME_DIR/nsvim-next/<project>.sock`, readable by your user only. There is
   no network listener.
 - `ipc.allow_edits = false` in config.toml (Settings › keys & mouse) turns off `edit` and
   `command`. Proposals still work: nothing changes until you press `y`.

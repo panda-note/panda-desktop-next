@@ -32,14 +32,9 @@ fn window_path() -> PathBuf {
     crate::config::state_dir().join("window.toml")
 }
 
-/// The state folder to read at startup: the old one until the copy to the new one ran.
-fn read_dir() -> PathBuf {
-    crate::config::readable(crate::config::state_dir(), crate::config::old_state_dir())
-}
-
 /// The frame the window had when it last closed. Read once, before the window opens.
 pub fn load_window() -> Option<WindowFrame> {
-    let f: WindowFrame = toml::from_str(&std::fs::read_to_string(read_dir().join("window.toml")).ok()?).ok()?;
+    let f: WindowFrame = toml::from_str(&std::fs::read_to_string(window_path()).ok()?).ok()?;
     (f.w >= 200.0 && f.h >= 200.0).then_some(f)
 }
 
@@ -64,7 +59,7 @@ fn path_for(root: &Path) -> PathBuf {
 
 /// The session saved for `root`, without files that no longer exist.
 pub fn load(root: &Path) -> Option<Session> {
-    let src = std::fs::read_to_string(path_in(&read_dir(), root)).ok()?;
+    let src = std::fs::read_to_string(path_for(root)).ok()?;
     let mut s: Session = toml::from_str(&src).ok()?;
     if s.root != root {
         return None;
@@ -76,13 +71,13 @@ pub fn load(root: &Path) -> Option<Session> {
 /// The projects that have a session, newest first, without `current`, the home folder and
 /// folders that no longer exist: the recent projects that `Open project` lists.
 pub fn recent(current: &Path) -> Vec<PathBuf> {
-    recent_in(&read_dir(), current, dirs::home_dir().as_deref())
+    recent_in(&crate::config::state_dir(), current, dirs::home_dir().as_deref())
 }
 
 /// The project of the newest session that still exists, not the home folder or `/`: the project to
 /// open when the command line names none.
 pub fn last() -> Option<PathBuf> {
-    last_in(&read_dir(), dirs::home_dir().as_deref())
+    last_in(&crate::config::state_dir(), dirs::home_dir().as_deref())
 }
 
 fn last_in(state: &Path, home: Option<&Path>) -> Option<PathBuf> {

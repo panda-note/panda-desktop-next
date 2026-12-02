@@ -218,14 +218,16 @@ fn setup_terminal_step_shows_what_runs() -> Result<(), String> {
     typ(&mut app, &["tab", "tab", "tab"]);
     app.wait_for("Use NsVim from the terminal")?;
     let git = |s: &nsh_testing::Screen| s.texts().iter().any(|t| t.starts_with("git config --global core.editor"));
-    assert!(git(app.screen()), "git is on by default: {:?}", app.screen().texts());
     let alias = |s: &nsh_testing::Screen| s.texts().iter().any(|t| t.contains("alias nvim=") && t.contains(" vi="));
-    assert!(alias(app.screen()), "nvim, vim and vi open nsvim: {:?}", app.screen().texts());
+    app.wait_for("Nothing. NsVim stays inside its window.")?;
+    app.press("label:Use for git commit messages")?;
+    app.wait_until("git command", Duration::from_secs(2), git)?;
+    app.press("label:Open NsVim with nvim, vim and vi")?;
+    app.wait_until("alias command", Duration::from_secs(2), alias)?;
     // Setup puts no command on $PATH.
     assert!(!app.screen().texts().iter().any(|t| t.contains("ln -s") || t.contains("export PATH")), "{:?}", app.screen().texts());
     app.press("label:Use for git commit messages")?;
     app.wait_until("no git command", Duration::from_secs(2), |s| !git(s))?;
-    app.press("label:Set as $EDITOR and $VISUAL")?;
     app.press("label:Open NsVim with nvim, vim and vi")?;
     app.wait_for("Nothing. NsVim stays inside its window.")?;
     Ok(())
@@ -235,13 +237,14 @@ fn setup_terminal_step_shows_what_runs() -> Result<(), String> {
 fn finishing_setup_writes_the_config_and_opens_the_editor() -> Result<(), String> {
     let _lock = config_lock();
     let (mut app, _dir) = first_launch();
+    let rc = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?).join(".bashrc");
+    let before = std::fs::read_to_string(&rc).ok();
     app.wait_for("How do you want to edit?")?;
     app.press("label:Classic shortcuts")?;
     app.press("label:Skip")?;
     app.wait_for("Ready")?;
     assert!(app.shows("Classic shortcuts (Ctrl)"), "{:?}", app.screen().texts());
-    // The last step says how to start nsvim: the aliases are on by default.
-    app.wait_for("text:/nvim . opens a folder/")?;
+    app.wait_for("text:/open NsVim from/")?;
     app.press("label:Open NsVim")?;
     app.wait_for("id:text-area")?;
     assert!(!app.screen().matches("id:setup")?);
@@ -250,10 +253,10 @@ fn finishing_setup_writes_the_config_and_opens_the_editor() -> Result<(), String
     assert_eq!(get(&cfg, "keys", "map").and_then(|v| v.as_str()), Some("classic"));
     // The classic keymap shows no vim mode.
     assert!(!app.screen().matches("id:mode-badge")?, "{:?}", app.screen().texts());
-    // The terminal step ran what it showed, in the tests' own home: $EDITOR in the rc file.
-    let rc = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?).join(".bashrc");
-    let ran = |t: &str| t.contains("export EDITOR=") && t.contains("alias nvim=");
-    app.wait_until("the rc file", Duration::from_secs(5), |_| std::fs::read_to_string(&rc).is_ok_and(|t| ran(&t)))?;
+    for key in ["vim_aliases", "editor_env", "git", "default_app"] {
+        assert_eq!(get(&cfg, "cli", key).and_then(|v| v.as_bool()), Some(false), "{key}");
+    }
+    assert_eq!(std::fs::read_to_string(&rc).ok(), before);
     Ok(())
 }
 

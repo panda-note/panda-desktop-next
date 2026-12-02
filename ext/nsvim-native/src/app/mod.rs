@@ -28,6 +28,7 @@ mod mouse_tests;
 pub mod palette;
 #[cfg(test)]
 mod palette_tests;
+pub mod panda;
 pub mod panes;
 pub mod picker;
 pub mod project;
@@ -161,6 +162,8 @@ pub struct Grep {
 
 pub struct App {
     pub cfg: Config,
+    /// Panda Server notebook workspace, isolated from the project editor state.
+    pub panda: panda::PandaState,
     /// The config as config.toml holds it.
     pub disk_cfg: Config,
     pub screen: Screen,
@@ -236,8 +239,6 @@ pub struct App {
     /// Of the two views that take the keys, the hidden text input has the focus, not the root
     /// (`exports::workspace`). It has it while text is typed: [`App::types_text`].
     pub text_focus: bool,
-    /// The old folders to copy to the new names, once the workers start.
-    pub migration: crate::migrate::Migration,
     /// A newer release an update check found; `:Update` installs it.
     pub update: Option<crate::services::update::Release>,
     /// The window started with no project: the recent projects the welcome page lists.
@@ -267,8 +268,6 @@ impl App {
     /// The first state, before the window's first frame. Reads config.toml and the session:
     /// small files, read once at startup.
     pub fn init() -> App {
-        // Only looks: the file worker copies the old folders (`crate::migrate`).
-        let migration = crate::migrate::plan();
         let (cfg, first, notice) = match config::load() {
             config::Loaded::FirstLaunch => (Config::default(), true, None),
             config::Loaded::Ok(c) => (c, false, None),
@@ -283,7 +282,6 @@ impl App {
         crate::timing::mark("omarchy theme read");
         let mut app = App::new(cfg, root.clone(), first, omarchy);
         app.config_file = Some(config::config_path());
-        app.migration = migration;
         app.bare_start = targets.is_empty() && std::env::current_dir().ok().as_deref() != Some(root.as_path());
         app.to_open = targets;
         if no_project {
@@ -319,6 +317,7 @@ impl App {
         let screen = if first { Screen::Setup(Box::new(Setup::new(omarchy.as_ref()))) } else { Screen::Editor };
         let font_family = crate::geometry::family(&cfg.font.family);
         App {
+            panda: panda::PandaState::default(),
             disk_cfg: cfg.clone(),
             tree: Tree {
                 show: true,
@@ -378,7 +377,6 @@ impl App {
             exited: false,
             key_focus: false,
             text_focus: false,
-            migration: Default::default(),
             update: None,
             welcome: None,
             bare_start: false,
@@ -390,7 +388,6 @@ impl App {
     pub fn setup(&mut self, waker: crate::services::Waker) {
         crate::timing::mark("window ready, starting workers");
         let svc = Services::start(self.ed.root.clone(), waker, self.cfg.ipc.enabled);
-        svc.migrate(std::mem::take(&mut self.migration));
         crate::timing::mark("workers started");
         for (path, at) in self.to_open.drain(..) {
             svc.open(path, at);
@@ -433,10 +430,10 @@ impl App {
         self.check_waiters();
         self.refresh_proposals();
         let title = match (&self.screen, self.on_settings, self.ed.has_doc()) {
-            (Screen::Setup(_), _, _) => "setup — NsVim".to_string(),
-            (_, true, _) => "Settings — NsVim".into(),
-            (_, _, true) => format!("{}{} — NsVim", self.ed.buf().name(), if self.ed.buf().is_dirty() { " [+]" } else { "" }),
-            _ => "NsVim".into(),
+            (Screen::Setup(_), _, _) => "Panda Desktop Next".to_string(),
+            (_, true, _) => "Code editor settings — Panda Desktop Next".into(),
+            (_, _, true) => format!("{}{} — Panda Desktop Next", self.ed.buf().name(), if self.ed.buf().is_dirty() { " [+]" } else { "" }),
+            _ => "Panda Desktop Next".into(),
         };
         if title != self.title {
             tx.set_title(title.clone());
@@ -550,7 +547,6 @@ impl App {
             Event::Config(loaded) => self.config_reloaded(loaded),
             Event::Setup(answer) => self.setup_answer(answer),
             Event::Update(checked) => self.update_checked(checked),
-            Event::Migrated(line) => self.ed.message(line),
             Event::FsDone { op, result } => self.fs_done(op, result),
             Event::Omarchy(o) => {
                 if o.is_some() {

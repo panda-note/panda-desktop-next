@@ -12,7 +12,7 @@ export function ShellStep(props: Step) {
   const st = props.st;
   return (
     <View class="gap-5.5" testID="setup-step-4">
-      <Heading title="Use NsVim from the terminal" sub="Optional. Everything here can be undone by hand later." />
+      <Heading title="Use NsVim from the terminal" sub="Choose the integrations you want to enable." />
       <View class="flex-row gap-4 flex-wrap items-start">
         <OptionBox title="Integrations" class="flex-1 min-w-90">
           <CheckRow

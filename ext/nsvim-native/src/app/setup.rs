@@ -17,6 +17,7 @@ pub const STEPS: &[&str] = &["Keys", "Mouse", "Look", "Terminal", "Ready"];
 
 /// The desktop entry and icon the default-app choice installs on Linux.
 const DESKTOP: &str = include_str!("../../../../assets/editor.desktop");
+const DESKTOP_FILE: &str = "nsvim-next.desktop";
 #[cfg(not(target_arch = "wasm32"))]
 const ICON: &str = include_str!("../../../../assets/editor.svg");
 pub const FONTS: &[&str] = &["JetBrains Mono", "IBM Plex Mono", "Fira Code"];
@@ -227,8 +228,8 @@ impl Setup {
             out.push(format!("git config --global core.editor \"{}\"", in_double_quotes(&format!("{program} --wait"))));
         }
         if cli.default_app && self.desktop_entry {
-            out.push("# write ~/.local/share/applications/nsvim.desktop and its icon".into());
-            out.push(format!("xdg-mime default nsvim.desktop {}", mime_types().join(" ")));
+            out.push(format!("# write ~/.local/share/applications/{DESKTOP_FILE} and its icon"));
+            out.push(format!("xdg-mime default {DESKTOP_FILE} {}", mime_types().join(" ")));
         }
         out
     }
@@ -397,7 +398,7 @@ impl App {
                 Some(' ') => self.cfg.keys.leader = "space".into(),
                 Some('\\') => self.cfg.keys.leader = "backslash".into(),
                 Some(c) => {
-                    note = format!("Neovim's leader is '{c}'. NsVim takes Space or backslash, so it keeps {}. ", self.cfg.keys.leader)
+                    note = format!("Neovim's leader is '{c}'. Panda Desktop Next keeps {}. ", self.cfg.keys.leader)
                 }
                 None => {}
             }
@@ -495,7 +496,7 @@ impl Integration {
             if !have.contains(&line) {
                 use std::io::Write;
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&rc) {
-                    let _ = writeln!(f, "\n# Added by NsVim's setup\n{line}");
+                    let _ = writeln!(f, "\n# Added by Panda Desktop Next setup\n{line}");
                 }
             }
         };
@@ -515,9 +516,9 @@ impl Integration {
             let icons = home.join(".local/share/icons/hicolor/scalable/apps");
             let _ = std::fs::create_dir_all(&apps);
             let _ = std::fs::create_dir_all(&icons);
-            let _ = std::fs::write(icons.join("nsvim.svg"), ICON);
-            let _ = std::fs::write(apps.join("nsvim.desktop"), desktop_entry(&exe));
-            let _ = std::process::Command::new("xdg-mime").arg("default").arg("nsvim.desktop").args(mime_types()).status();
+            let _ = std::fs::write(icons.join("nsvim-next.svg"), ICON);
+            let _ = std::fs::write(apps.join(DESKTOP_FILE), desktop_entry(&exe));
+            let _ = std::process::Command::new("xdg-mime").arg("default").arg(DESKTOP_FILE).args(mime_types()).status();
         }
     }
 }
@@ -528,9 +529,9 @@ fn desktop_entry(exe: &std::path::Path) -> String {
     let exe = exe.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
     DESKTOP
         .replace("Exec=editor %F", &format!("Exec=\"{exe}\" %F"))
-        .replace("Name=editor", "Name=NsVim")
-        .replace("Icon=editor", "Icon=nsvim")
-        .replace("StartupWMClass=editor", "StartupWMClass=dev.nsvim.app")
+        .replace("Name=editor", "Name=Panda Desktop Next")
+        .replace("Icon=editor", "Icon=nsvim-next")
+        .replace("StartupWMClass=editor", "StartupWMClass=dev.nsvim.next")
 }
 
 #[cfg(test)]
@@ -546,8 +547,10 @@ mod tests {
         s.exe = Some(PathBuf::from("/home/dev/.local/share/nsvim/nsvim"));
         let line = "alias nvim=\"/home/dev/.local/share/nsvim/nsvim\" vim=\"/home/dev/.local/share/nsvim/nsvim\" vi=\"/home/dev/.local/share/nsvim/nsvim\"";
         let alias = |s: &Setup| s.commands().iter().any(|c| c.starts_with(&format!("echo '{line}' >> ")));
-        assert!(s.cfg.cli.vim_aliases && alias(&s), "on by default: {:?}", s.commands());
+        assert!(s.commands().is_empty(), "off by default: {:?}", s.commands());
         assert_eq!(s.choices().first(), Some(&Choice::Toggle("vim")), "the aliases come first");
+        s.flip("vim");
+        assert!(s.cfg.cli.vim_aliases && alias(&s), "{:?}", s.commands());
         s.flip("vim");
         assert!(!s.cfg.cli.vim_aliases && !alias(&s), "{:?}", s.commands());
     }
@@ -576,11 +579,13 @@ mod tests {
         s.dev_build = false;
         s.desktop_entry = true;
         s.exe = Some(PathBuf::from("/opt/nsvim/nsvim"));
+        s.cfg.cli.editor_env = true;
+        s.cfg.cli.git = true;
         s.cfg.cli.default_app = true;
         let cmds = s.commands().join("\n");
         assert!(cmds.contains("export EDITOR=\"/opt/nsvim/nsvim --wait\" VISUAL=\"/opt/nsvim/nsvim --wait\""), "{cmds}");
         assert!(cmds.contains("git config --global core.editor \"/opt/nsvim/nsvim --wait\""), "{cmds}");
-        assert!(cmds.contains("xdg-mime default nsvim.desktop text/plain text/x-rust"), "{cmds}");
+        assert!(cmds.contains("xdg-mime default nsvim-next.desktop text/plain text/x-rust"), "{cmds}");
         // Setup puts nothing on $PATH and adds no command of its own.
         assert!(!cmds.contains("ln -s") && !cmds.contains("export PATH") && !cmds.contains("alias nsvim"), "{cmds}");
         s.step = 4;
