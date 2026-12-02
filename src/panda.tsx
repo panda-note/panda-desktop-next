@@ -76,6 +76,7 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
   const token = signal("");
   const sessionTokens = new Map<string, string>();
   const search = signal("");
+  const todoSearch = signal("");
   const todoDraft = signal("");
   const notebookDraft = signal("");
   const notebookName = signal("");
@@ -212,19 +213,17 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
                 </Each>
               </View>
             </If>
-            <Text class="text-xs text-muted-foreground">The API token stays in memory for this session.</Text>
+            <Text class="text-xs text-muted-foreground">API tokens are saved in the operating system credential store.</Text>
           </View>
         </View>
 
         <View class="w-[300px] shrink-0 border-r border-border">
           <View class="h-10 flex-row items-center justify-between border-b border-border px-3">
             <Text class="text-xs font-semibold uppercase text-muted-foreground">{state().showingTodos ? "Tasks" : state().trash ? "Trash" : state().archivedOnly ? "Archive" : "Notes"}</Text>
-            <Text class="text-xs text-muted-foreground">{String(state().showingTodos ? state().todos.length : state().memos.length)}</Text>
-            <If when={!state().showingTodos}>
-              <Button onPress={press(() => Panda.refresh())} accessibilityLabel="Refresh notes" disabled={state().loading} class="rounded-(--radius) px-2 py-1 hover:bg-muted disabled:opacity-40">
-                <Text class="text-xs text-muted-foreground">Refresh</Text>
-              </Button>
-            </If>
+            <Text class="text-xs text-muted-foreground">{String(state().showingTodos ? state().todos.filter((todo) => todo.title.toLowerCase().includes(todoSearch().trim().toLowerCase())).length : state().memos.length)}</Text>
+            <Button onPress={press(() => state().showingTodos ? Panda.filterTodos(state().todoFilter) : Panda.refresh())} accessibilityLabel={state().showingTodos ? "Refresh tasks" : "Refresh notes"} disabled={state().loading} class="rounded-(--radius) px-2 py-1 hover:bg-muted disabled:opacity-40">
+              <Text class="text-xs text-muted-foreground">Refresh</Text>
+            </Button>
           </View>
           <If when={!state().showingTodos}>
             <View class="px-2 py-2">
@@ -232,6 +231,9 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
             </View>
           </If>
           <If when={state().showingTodos}>
+            <View class="px-2 py-2">
+              <Input value={todoSearch()} onChange={({ value }) => todoSearch.set(value)} placeholder="Search tasks" class="h-8 rounded-(--radius) border border-input bg-background px-2 text-xs text-foreground" accessibilityLabel="Search tasks" />
+            </View>
             <View class="flex-row flex-wrap gap-1 px-2 pt-2">
               <Each of={["all", "inbox", "today", "upcoming", "completed", "trash"]} key={(filter: string) => filter}>
                 {(filter) => (
@@ -256,6 +258,7 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
                   <Button onPress={press(() => state().trash ? Panda.restoreMemo(memo().id) : Panda.openMemo(memo().id))} class="flex-1 min-w-0 gap-1 rounded-(--radius) px-1 py-1 text-left hover:bg-muted">
                     <Text class="truncate text-sm font-medium text-foreground">{memo().title}</Text>
                     <Text class="max-h-9 text-xs text-muted-foreground">{memo().excerpt}</Text>
+                    <If when={!!memo().updatedAt}><Text class="text-[10px] text-muted-foreground">{memo().updatedAt}</Text></If>
                   </Button>
                   <If when={!state().trash}>
                     <Button onPress={press(() => Panda.togglePin(memo().id))} accessibilityLabel={memo().isPinned ? "Unpin note" : "Pin note"} class="shrink-0 rounded-(--radius) px-2 py-1 hover:bg-muted">
@@ -296,7 +299,7 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
             </If>
             </If>
             <If when={state().showingTodos}>
-              <Each of={state().todos} key={(todo: PandaViewState["todos"][number]) => todo.id}>
+              <Each of={state().todos.filter((todo) => todo.title.toLowerCase().includes(todoSearch().trim().toLowerCase()))} key={(todo: PandaViewState["todos"][number]) => todo.id}>
                 {(todo) => (
                   <View class="flex-row items-center border-b border-border">
                     <Button onPress={press(() => Panda.toggleTodo(todo().id))} disabled={state().todoFilter === "trash"} accessibilityLabel={todo().completed ? "Reopen task" : "Complete task"} class="min-h-10 shrink-0 items-center justify-center px-3 hover:bg-muted disabled:opacity-60">
@@ -325,6 +328,9 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
                   </View>
                 )}
               </Each>
+              <If when={state().connected && state().todos.length > 0 && !state().todos.some((todo) => todo.title.toLowerCase().includes(todoSearch().trim().toLowerCase()))}>
+                <Text class="p-4 text-sm text-muted-foreground">No tasks match this search.</Text>
+              </If>
               <If when={!state().connected}><Text class="p-4 text-sm text-muted-foreground">Connect to Panda Server to load tasks.</Text></If>
             </If>
           </Scroll>

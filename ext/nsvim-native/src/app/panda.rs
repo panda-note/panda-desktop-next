@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::bridge;
 
 const PROTOCOL_VERSION: u32 = 1;
+const CREDENTIAL_SERVICE: &str = "org.panda-note.desktop-next";
 
 static CLIENT: OnceLock<Mutex<Option<PandaApi>>> = OnceLock::new();
 
@@ -492,6 +493,20 @@ fn persist_server_url(server_url: &str) -> std::io::Result<()> {
     std::fs::rename(temp, path)
 }
 
+fn load_api_token(server_url: &str) -> Result<Option<String>, String> {
+    let entry = keyring::Entry::new(CREDENTIAL_SERVICE, server_url).map_err(|error| error.to_string())?;
+    match entry.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn store_api_token(server_url: &str, token: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(CREDENTIAL_SERVICE, server_url).map_err(|error| error.to_string())?;
+    entry.set_password(token).map_err(|error| error.to_string())
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 struct Items<T> {
     items: Vec<T>,
@@ -701,13 +716,24 @@ impl super::App {
         self.panda.loading = true;
         self.panda.status = "Connecting to Panda Server".into();
         thread::spawn(move || {
+            let normalized = PandaApi::new(server_url.clone(), String::new());
+            let token = if token.trim().is_empty() {
+                load_api_token(&normalized.base_url).ok().flatten().unwrap_or_default()
+            } else {
+                token.trim().to_string()
+            };
             let api = PandaApi::new(server_url.clone(), token);
-            let result = runtime().block_on(async {
-                let notebooks = api.list_notebooks().await.map_err(|e| e.message)?;
-                let memos = api.list_memos(None, None, false).await.map_err(|e| e.message)?;
-                let todos = api.list_todos("all").await.map_err(|e| e.message)?;
-                Ok::<_, String>((notebooks, memos, todos))
-            });
+            let result = if api.token.is_empty() {
+                Err("Enter an API token or save one in the system credential store".to_string())
+            } else {
+                runtime().block_on(async {
+                    let notebooks = api.list_notebooks().await.map_err(|e| e.message)?;
+                    let memos = api.list_memos(None, None, false).await.map_err(|e| e.message)?;
+                    let todos = api.list_todos("all").await.map_err(|e| e.message)?;
+                    Ok::<_, String>((notebooks, memos, todos))
+                })
+            };
+            let vault_warning = if result.is_ok() { store_api_token(&api.base_url, &api.token).err() } else { None };
             if result.is_ok() {
                 *client().lock().expect("Panda API lock") = Some(api);
                 let _ = persist_server_url(&server_url);
@@ -723,7 +749,10 @@ impl super::App {
                         app.panda.notebooks = notebooks;
                         app.panda.memos = memos;
                         app.panda.todos = todos;
-                        app.panda.status = "Connected".into();
+                        app.panda.status = vault_warning.map_or_else(
+                            || "Connected".into(),
+                            |error| format!("Connected · token not saved to credential store: {error}"),
+                        );
                         app.panda.selected_notebook = None;
                         app.panda.trash = false;
                     }

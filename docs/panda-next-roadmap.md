@@ -8,12 +8,13 @@ Use Panda Server's HTTP API as the source of truth. Run network and disk work of
 - [x] Connect to a Panda Server API URL with an API token.
 - [x] Browse notes by notebook and search the server.
 - [x] Filter the loaded notes by tag and pinned state.
+- [x] Search the global task list and refresh the active workspace.
 - [x] Create notes and edit their title and Markdown body.
 - [x] Debounce saves and carry etags, revisions, content hashes, and edit leases.
 - [x] Keep local drafts on disk and recover them when a note is reopened.
 - [x] Keep a local draft and create a conflict note after a revision conflict.
 - [x] Remember up to eight recently used server addresses between launches.
-- [ ] Store API tokens in the operating system credential vault.
+- [x] Store API tokens in the operating system credential vault.
 - [x] Keep entered API tokens isolated by server for the current session.
 - [x] Add notebook creation, rename, and note move actions.
 - [x] Create nested notebooks under the selected notebook.
@@ -34,7 +35,7 @@ Use Panda Server's HTTP API as the source of truth. Run network and disk work of
 - [x] Restore tasks from trash and display due dates and priority.
 - [x] Edit task notes, due dates, priority, and linked notes.
 - [x] Move tasks to trash and load all task pages.
-- [ ] Persist per-server credentials securely across launches.
+- [x] Persist per-server credentials securely across launches.
 - [ ] Add incremental refresh for large workspaces.
 
 ## Product finish

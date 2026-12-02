@@ -32,7 +32,7 @@ an editor available for code.
 Panda Server is the source of truth for notebooks, notes, and tasks. Network and disk work runs
 outside the UI thread. Local note drafts are stored under the operating system's local
 application data directory and removed after a successful server save. The app remembers recent
-server URLs; API tokens remain in process memory and are not written to disk.
+server URLs and stores each server's API token in the operating system credential store.
 
 ## Product Boundaries
 
