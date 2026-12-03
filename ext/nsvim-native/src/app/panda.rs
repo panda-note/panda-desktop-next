@@ -84,12 +84,197 @@ impl PandaApi {
         Ok(response.items)
     }
 
+    async fn sync_inventory_stamp(&self, device_id: &str) -> Result<SyncInventoryStamp, PandaApiError> {
+        self.request(Method::GET, &format!("/sync/inventory?limit=1&device_id={}", encode_query(device_id)), None).await
+    }
+
+    async fn sync_changes(&self, mut cursor: u64, device_id: &str) -> Result<SyncDelta, PandaApiError> {
+        let mut changes = Vec::new();
+        let (sync_epoch, cursor) = loop {
+            let page: SyncPullPage = self
+                .request(Method::GET, &format!("/sync/pull?cursor={cursor}&limit=200&device_id={}", encode_query(device_id)), None)
+                .await?;
+            let next_cursor = page.cursor;
+            let epoch = page.sync_epoch;
+            changes.extend(page.changes);
+            if !page.has_more {
+                break (epoch, next_cursor);
+            }
+            cursor = next_cursor;
+        };
+        Ok(SyncDelta { cursor, sync_epoch, changes })
+    }
+
+    async fn changed_memos(&self, ids: &[String]) -> Result<Vec<MemoRecord>, PandaApiError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let details: Items<MemoDetail> =
+            self.request(Method::POST, "/memos/batch-get", Some(serde_json::json!({ "ids": ids, "include_content": false }))).await?;
+        Ok(details.items.into_iter().filter_map(|item| item.summary).collect())
+    }
+
+    async fn refresh_workspace(
+        &self,
+        checkpoint: SyncCheckpoint,
+        active_memo_id: Option<&str>,
+        active_dirty: bool,
+    ) -> Result<WorkspaceSync, PandaApiError> {
+        let mut full_reload = checkpoint.cursor == 0 || checkpoint.sync_epoch == 0;
+        let mut cursor = checkpoint.cursor;
+        let mut sync_epoch = checkpoint.sync_epoch;
+        if full_reload {
+            let baseline = self.sync_inventory_stamp(&checkpoint.device_id).await?;
+            cursor = baseline.cursor;
+            sync_epoch = baseline.sync_epoch;
+        }
+        let delta = self.sync_changes(cursor, &checkpoint.device_id).await?;
+        let epoch_changed = delta.sync_epoch != sync_epoch;
+        if epoch_changed {
+            full_reload = true;
+        }
+
+        let mut notebooks = None;
+        let mut memos = None;
+        let mut todos = None;
+        let mut memo_ids = Vec::new();
+        let mut deleted_memo_ids = Vec::new();
+        let mut changed_notebooks = false;
+        let mut full_todos = false;
+        let mut changed_todos = Vec::new();
+        for change in &delta.changes {
+            match (change.entity_type.as_str(), change.operation.as_str()) {
+                ("memo", "delete") => deleted_memo_ids.push(change.entity_id.clone()),
+                ("memo", _) => memo_ids.push(change.entity_id.clone()),
+                ("notebook", _) => changed_notebooks = true,
+                ("todo", _) => {
+                    if let Some(todo) = change.payload_json.as_deref().and_then(|json| serde_json::from_str::<TodoRecord>(json).ok()) {
+                        changed_todos.push(todo);
+                    } else {
+                        full_todos = true;
+                    }
+                }
+                _ => full_reload = true,
+            }
+        }
+
+        if full_reload {
+            // Establish the snapshot boundary before loading the lists. Changes after this
+            // cursor are applied below (or remain available for the next refresh).
+            if epoch_changed {
+                let baseline = self.sync_inventory_stamp(&checkpoint.device_id).await?;
+                cursor = baseline.cursor;
+                sync_epoch = baseline.sync_epoch;
+            }
+            notebooks = Some(self.list_notebooks().await?);
+            memos = Some(self.list_memos(None, None, false).await?);
+            todos = Some(self.list_todos("all").await?);
+            let changes = if epoch_changed { self.sync_changes(cursor, &checkpoint.device_id).await? } else { delta.clone() };
+            if changes.sync_epoch == sync_epoch {
+                let ids = changes
+                    .changes
+                    .iter()
+                    .filter(|c| c.entity_type == "memo" && c.operation != "delete")
+                    .map(|c| c.entity_id.clone())
+                    .collect::<Vec<_>>();
+                let changed = self.changed_memos(&ids).await?;
+                if let Some(items) = memos.as_mut() {
+                    for id in changes.changes.iter().filter(|c| c.entity_type == "memo").map(|c| &c.entity_id) {
+                        items.retain(|memo| &memo.id != id);
+                    }
+                    items.extend(changed);
+                }
+                for change in changes.changes.iter().filter(|c| c.entity_type == "todo") {
+                    if let Some(todo) = change.payload_json.as_deref().and_then(|json| serde_json::from_str::<TodoRecord>(json).ok()) {
+                        if let Some(items) = todos.as_mut() {
+                            items.retain(|item| item.id != todo.id);
+                            items.push(todo);
+                        }
+                    }
+                }
+                cursor = changes.cursor;
+                sync_epoch = changes.sync_epoch;
+            } else {
+                // Keep the old checkpoint so the next refresh retries the full reload.
+                cursor = checkpoint.cursor;
+                sync_epoch = checkpoint.sync_epoch;
+            }
+            let active_remote_changed = active_memo_id.is_some_and(|id| {
+                epoch_changed || changes.changes.iter().any(|change| change.entity_type == "memo" && change.entity_id == id)
+            });
+            let active_deleted = active_memo_id.is_some_and(|id| {
+                changes.changes.iter().any(|change| change.entity_type == "memo" && change.entity_id == id && change.operation == "delete")
+                    || memos.as_ref().is_some_and(|items| items.iter().any(|memo| memo.id == id && memo.is_deleted))
+            });
+            let active_reload = if active_remote_changed && !active_dirty && !active_deleted {
+                match active_memo_id {
+                    Some(id) => Some(self.open_memo(id).await?),
+                    None => None,
+                }
+            } else {
+                None
+            };
+            return Ok(WorkspaceSync {
+                notebooks,
+                memos,
+                todos,
+                memo_upserts: Vec::new(),
+                memo_deletes: Vec::new(),
+                todo_updates: Vec::new(),
+                active_reload,
+                active_remote_changed,
+                active_deleted,
+                checkpoint: SyncCheckpoint { cursor, sync_epoch, ..checkpoint },
+            });
+        }
+
+        if changed_notebooks {
+            notebooks = Some(self.list_notebooks().await?);
+        }
+        let memo_upserts = self.changed_memos(&memo_ids).await?;
+        if full_todos {
+            todos = Some(self.list_todos("all").await?);
+        }
+        let active_remote_changed =
+            active_memo_id.is_some_and(|id| delta.changes.iter().any(|change| change.entity_type == "memo" && change.entity_id == id));
+        let active_deleted = active_memo_id.is_some_and(|id| {
+            deleted_memo_ids.iter().any(|deleted| deleted == id) || memo_upserts.iter().any(|memo| memo.id == id && memo.is_deleted)
+        });
+        let active_reload = if active_remote_changed && !active_dirty && !active_deleted {
+            match active_memo_id {
+                Some(id) => Some(self.open_memo(id).await?),
+                None => None,
+            }
+        } else {
+            None
+        };
+        Ok(WorkspaceSync {
+            notebooks,
+            memos,
+            todos,
+            memo_upserts,
+            memo_deletes: deleted_memo_ids,
+            todo_updates: changed_todos,
+            active_reload,
+            active_remote_changed,
+            active_deleted,
+            checkpoint: SyncCheckpoint { cursor: delta.cursor, sync_epoch: delta.sync_epoch, ..checkpoint },
+        })
+    }
+
     async fn create_notebook(&self, name: &str, parent_id: Option<&str>) -> Result<NotebookRecord, PandaApiError> {
         self.request(Method::POST, "/notebooks", Some(serde_json::json!({ "name": name, "parent_id": parent_id }))).await
     }
 
     async fn rename_notebook(&self, id: &str, name: &str) -> Result<NotebookRecord, PandaApiError> {
         self.request(Method::PATCH, &format!("/notebooks/{id}"), Some(serde_json::json!({ "name": name }))).await
+    }
+
+    async fn reorder_notebooks(&self, parent_id: Option<&str>, notebook_ids: &[String]) -> Result<Vec<NotebookRecord>, PandaApiError> {
+        let response: Items<NotebookRecord> = self
+            .request(Method::POST, "/notebooks/reorder", Some(serde_json::json!({ "parent_id": parent_id, "notebook_ids": notebook_ids })))
+            .await?;
+        Ok(response.items)
     }
 
     async fn delete_notebook(&self, id: &str) -> Result<(), PandaApiError> {
@@ -312,6 +497,16 @@ impl PandaApi {
             "txt" => "text/plain",
             _ => "application/octet-stream",
         };
+        self.upload_resource_bytes(memo_id, filename, mime, bytes).await
+    }
+
+    async fn upload_resource_bytes(
+        &self,
+        memo_id: &str,
+        filename: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<ResourceRecord, PandaApiError> {
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name(filename.to_string())
             .mime_str(mime)
@@ -485,8 +680,94 @@ fn persist_server_url(server_url: &str) -> std::io::Result<()> {
     urls.retain(|url| url != server_url);
     urls.insert(0, server_url.to_string());
     urls.truncate(8);
+    let mut profile = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !profile.is_object() {
+        profile = serde_json::json!({});
+    }
+    profile.as_object_mut().expect("object ensured").insert("server_urls".into(), serde_json::json!(urls));
     let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, serde_json::json!({ "server_urls": urls }).to_string())?;
+    std::fs::write(&temp, profile.to_string())?;
+    if path.exists() {
+        std::fs::remove_file(&path)?;
+    }
+    std::fs::rename(temp, path)
+}
+
+fn saved_confirm_permanent_delete() -> bool {
+    server_profile_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value.get("panda_preferences")?.get("confirm_permanent_delete")?.as_bool())
+        .unwrap_or(true)
+}
+
+fn persist_confirm_permanent_delete(enabled: bool) -> std::io::Result<()> {
+    let Some(path) = server_profile_path() else { return Ok(()) };
+    let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let mut profile = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !profile.is_object() {
+        profile = serde_json::json!({});
+    }
+    let object = profile.as_object_mut().expect("object ensured");
+    if !object.get("panda_preferences").is_some_and(serde_json::Value::is_object) {
+        object.insert("panda_preferences".into(), serde_json::json!({}));
+    }
+    object
+        .get_mut("panda_preferences")
+        .expect("preferences ensured")
+        .as_object_mut()
+        .expect("preferences object")
+        .insert("confirm_permanent_delete".into(), serde_json::json!(enabled));
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, profile.to_string())?;
+    if path.exists() {
+        std::fs::remove_file(&path)?;
+    }
+    std::fs::rename(temp, path)
+}
+
+fn load_sync_checkpoint(server_url: &str) -> SyncCheckpoint {
+    let profile = server_profile_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let saved = profile.get("sync_checkpoints").and_then(|all| all.get(server_url)).cloned();
+    let mut checkpoint = saved.and_then(|value| serde_json::from_value::<SyncCheckpoint>(value).ok()).unwrap_or_default();
+    if checkpoint.device_id.is_empty() {
+        checkpoint.device_id = uuid_key();
+        let _ = persist_sync_checkpoint(server_url, &checkpoint);
+    }
+    checkpoint
+}
+
+fn persist_sync_checkpoint(server_url: &str, checkpoint: &SyncCheckpoint) -> std::io::Result<()> {
+    let Some(path) = server_profile_path() else { return Ok(()) };
+    let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let mut profile = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !profile.is_object() {
+        profile = serde_json::json!({});
+    }
+    let checkpoints = profile.as_object_mut().expect("object ensured").entry("sync_checkpoints").or_insert_with(|| serde_json::json!({}));
+    if !checkpoints.is_object() {
+        *checkpoints = serde_json::json!({});
+    }
+    checkpoints
+        .as_object_mut()
+        .expect("object ensured")
+        .insert(server_url.to_string(), serde_json::to_value(checkpoint).unwrap_or_default());
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, profile.to_string())?;
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -525,6 +806,56 @@ struct TodoPage {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+struct SyncInventoryStamp {
+    cursor: u64,
+    sync_epoch: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct SyncPullPage {
+    cursor: u64,
+    sync_epoch: u64,
+    changes: Vec<SyncChange>,
+    has_more: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct SyncChange {
+    entity_type: String,
+    entity_id: String,
+    operation: String,
+    payload_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SyncDelta {
+    cursor: u64,
+    sync_epoch: u64,
+    changes: Vec<SyncChange>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+struct SyncCheckpoint {
+    device_id: String,
+    cursor: u64,
+    sync_epoch: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct WorkspaceSync {
+    notebooks: Option<Vec<NotebookRecord>>,
+    memos: Option<Vec<MemoRecord>>,
+    todos: Option<Vec<TodoRecord>>,
+    memo_upserts: Vec<MemoRecord>,
+    memo_deletes: Vec<String>,
+    todo_updates: Vec<TodoRecord>,
+    active_reload: Option<ActiveMemo>,
+    active_remote_changed: bool,
+    active_deleted: bool,
+    checkpoint: SyncCheckpoint,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 struct ResourceRecord {
     filename: Option<String>,
     url: String,
@@ -548,8 +879,10 @@ pub struct TodoRecord {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct NotebookRecord {
     pub id: String,
+    pub parent_id: Option<String>,
     pub name: String,
     pub depth: i32,
+    pub sort_order: i32,
     pub memo_count: i64,
 }
 
@@ -608,7 +941,7 @@ struct LocalDraft {
     markdown: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ActiveMemo {
     pub id: String,
     pub notebook_id: String,
@@ -630,6 +963,7 @@ struct SaveAck {
 }
 
 pub struct PandaState {
+    pub confirm_permanent_delete: bool,
     pub server_url: String,
     pub server_profiles: Vec<String>,
     pub connected: bool,
@@ -666,6 +1000,7 @@ pub struct PandaState {
 impl Default for PandaState {
     fn default() -> Self {
         Self {
+            confirm_permanent_delete: saved_confirm_permanent_delete(),
             server_url: saved_server_urls().first().cloned().unwrap_or_default(),
             server_profiles: saved_server_urls(),
             connected: false,
@@ -701,7 +1036,78 @@ impl Default for PandaState {
     }
 }
 
+fn apply_workspace_sync(state: &mut PandaState, sync: WorkspaceSync) {
+    let active_changed = sync.active_remote_changed;
+    let active_deleted = sync.active_deleted;
+    let active_reload = sync.active_reload;
+    let draft_is_dirty = state.draft_markdown != state.saved_text || state.draft_title != state.saved_title;
+
+    if let Some(notebooks) = sync.notebooks {
+        state.notebooks = notebooks;
+    }
+    if let Some(memos) = sync.memos {
+        state.memos = memos;
+    }
+    for id in sync.memo_deletes {
+        state.memos.retain(|memo| memo.id != id);
+    }
+    for memo in sync.memo_upserts {
+        state.memos.retain(|item| item.id != memo.id);
+        state.memos.push(memo);
+    }
+    if let Some(todos) = sync.todos {
+        state.todos = todos;
+    }
+    for todo in sync.todo_updates {
+        state.todos.retain(|item| item.id != todo.id);
+        state.todos.push(todo);
+    }
+    state.memos.retain(|memo| {
+        (!memo.is_deleted || state.trash)
+            && (!state.trash || memo.is_deleted)
+            && state.selected_notebook.as_ref().is_none_or(|id| &memo.notebook_id == id)
+            && state.selected_tag.as_ref().is_none_or(|tag| memo.tags.iter().any(|item| item.eq_ignore_ascii_case(tag)))
+            && (!state.pinned_only || memo.is_pinned)
+            && (!state.archived_only || memo.is_archived)
+            && (state.search.trim().is_empty()
+                || memo.title.as_deref().is_some_and(|title| title.to_lowercase().contains(&state.search.to_lowercase()))
+                || memo.excerpt.to_lowercase().contains(&state.search.to_lowercase()))
+    });
+    if active_changed {
+        if draft_is_dirty {
+            state.conflict = true;
+            state.status = "This note changed on another device; your local draft is preserved".into();
+        } else if active_deleted {
+            state.active = None;
+            state.saved_text.clear();
+            state.saved_title.clear();
+            state.draft_markdown.clear();
+            state.draft_title.clear();
+            state.status = "This note was deleted on another device".into();
+        } else if let Some(active) = active_reload {
+            state.saved_text = active.markdown.clone();
+            state.saved_title = active.title.clone().unwrap_or_default();
+            state.draft_markdown = state.saved_text.clone();
+            state.draft_title = state.saved_title.clone();
+            state.active = Some(active);
+            state.conflict = false;
+            state.status = "Loaded the latest version of this note".into();
+        } else {
+            state.status = "This note changed remotely but could not be reloaded".into();
+        }
+    }
+    state.list_generation = state.list_generation.wrapping_add(1);
+    state.todo_generation = state.todo_generation.wrapping_add(1);
+}
+
 impl super::App {
+    pub fn panda_set_confirm_permanent_delete(&mut self, enabled: bool) {
+        self.panda.confirm_permanent_delete = enabled;
+        if let Err(error) = persist_confirm_permanent_delete(enabled) {
+            self.panda.status = format!("Could not save Panda preferences: {error}");
+        }
+    }
+
     pub fn panda_set_markdown(&mut self, markdown: String) {
         self.panda.draft_markdown = markdown;
         self.panda_edit();
@@ -726,13 +1132,14 @@ impl super::App {
             let result = if api.token.is_empty() {
                 Err("Enter an API token or save one in the system credential store".to_string())
             } else {
-                runtime().block_on(async {
-                    let notebooks = api.list_notebooks().await.map_err(|e| e.message)?;
-                    let memos = api.list_memos(None, None, false).await.map_err(|e| e.message)?;
-                    let todos = api.list_todos("all").await.map_err(|e| e.message)?;
-                    Ok::<_, String>((notebooks, memos, todos))
-                })
+                let checkpoint = load_sync_checkpoint(&api.base_url);
+                runtime().block_on(api.refresh_workspace(checkpoint, None, false)).map_err(|error| error.message)
             };
+            let sync_error = result
+                .as_ref()
+                .ok()
+                .and_then(|sync| persist_sync_checkpoint(&api.base_url, &sync.checkpoint).err())
+                .map(|error| error.to_string());
             let vault_warning = if result.is_ok() { store_api_token(&api.base_url, &api.token).err() } else { None };
             if result.is_ok() {
                 *client().lock().expect("Panda API lock") = Some(api);
@@ -742,19 +1149,21 @@ impl super::App {
             bridge::update(move |app, _| {
                 app.panda.loading = false;
                 match result {
-                    Ok((notebooks, memos, todos)) => {
+                    Ok(sync) => {
                         app.panda.connected = true;
                         app.panda.server_url = server_url;
                         app.panda.server_profiles = server_profiles;
-                        app.panda.notebooks = notebooks;
-                        app.panda.memos = memos;
-                        app.panda.todos = todos;
-                        app.panda.status = vault_warning.map_or_else(
-                            || "Connected".into(),
-                            |error| format!("Connected · token not saved to credential store: {error}"),
-                        );
                         app.panda.selected_notebook = None;
+                        app.panda.selected_tag = None;
+                        app.panda.pinned_only = false;
+                        app.panda.archived_only = false;
                         app.panda.trash = false;
+                        apply_workspace_sync(&mut app.panda, sync);
+                        app.panda.status =
+                            sync_error.map_or_else(|| "Connected".into(), |error| format!("Connected · sync cursor not saved: {error}"));
+                        if let Some(error) = vault_warning {
+                            app.panda.status = format!("{} · token not saved to credential store: {error}", app.panda.status);
+                        }
                     }
                     Err(error) => app.panda.status = error,
                 }
@@ -800,25 +1209,49 @@ impl super::App {
         self.panda.loading = true;
         self.panda.list_generation += 1;
         let generation = self.panda.list_generation;
-        let notebook = self.panda.selected_notebook.clone();
         let query = self.panda.search.clone();
         let trash = self.panda.trash;
+        let todo_filter = self.panda.todo_filter.clone();
+        let active_memo_id = self.panda.active.as_ref().map(|memo| memo.id.clone());
+        let active_dirty = self.panda.draft_markdown != self.panda.saved_text || self.panda.draft_title != self.panda.saved_title;
         thread::spawn(move || {
             let result =
                 client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
                     |api| {
-                        runtime().block_on(async { api.list_memos(notebook.as_deref(), Some(&query), trash).await.map_err(|e| e.message) })
+                        let profile_key = api.base_url.clone();
+                        let checkpoint = load_sync_checkpoint(&profile_key);
+                        runtime().block_on(async {
+                            let mut sync = api
+                                .refresh_workspace(checkpoint, active_memo_id.as_deref(), active_dirty)
+                                .await
+                                .map_err(|error| error.message)?;
+                            // Search is server-side and may match content beyond the summary excerpt.
+                            if !query.trim().is_empty() {
+                                sync.memos = Some(api.list_memos(None, Some(&query), trash).await.map_err(|error| error.message)?);
+                            } else if trash {
+                                sync.memos = Some(api.list_memos(None, None, true).await.map_err(|error| error.message)?);
+                            }
+                            sync.todos = Some(api.list_todos(&todo_filter).await.map_err(|error| error.message)?);
+                            sync.todo_updates.clear();
+                            Ok::<_, String>((profile_key, sync))
+                        })
                     },
                 );
+            let sync_error = result
+                .as_ref()
+                .ok()
+                .and_then(|(profile_key, sync)| persist_sync_checkpoint(profile_key, &sync.checkpoint).err())
+                .map(|error| error.to_string());
             bridge::update(move |app, _| {
                 if app.panda.list_generation != generation {
                     return;
                 }
                 app.panda.loading = false;
                 match result {
-                    Ok(memos) => {
-                        app.panda.memos = memos;
-                        app.panda.status = "Synced".into();
+                    Ok((_, sync)) => {
+                        apply_workspace_sync(&mut app.panda, sync);
+                        app.panda.status =
+                            sync_error.map_or_else(|| "Synced".into(), |error| format!("Synced · cursor not saved: {error}"));
                     }
                     Err(error) => app.panda.status = error,
                 }
@@ -873,6 +1306,40 @@ impl super::App {
                             *item = notebook;
                         }
                         app.panda.status = "Notebook renamed".into();
+                    }
+                    Err(error) => app.panda.status = error.message,
+                }
+            });
+        });
+    }
+
+    pub fn panda_move_notebook(&mut self, notebook_id: String, direction: i32) {
+        if direction == 0 {
+            return;
+        }
+        let Some(notebook) = self.panda.notebooks.iter().find(|item| item.id == notebook_id) else { return };
+        let parent_id = notebook.parent_id.clone();
+        let mut siblings = self.panda.notebooks.iter().filter(|item| item.parent_id == parent_id).cloned().collect::<Vec<_>>();
+        siblings.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.name.cmp(&b.name)));
+        let Some(index) = siblings.iter().position(|item| item.id == notebook_id) else { return };
+        let target = if direction < 0 { index.checked_sub(1) } else { (index + 1 < siblings.len()).then_some(index + 1) };
+        let Some(target) = target else { return };
+        siblings.swap(index, target);
+        let ids = siblings.into_iter().map(|item| item.id).collect::<Vec<_>>();
+        self.panda.loading = true;
+        thread::spawn(move || {
+            let result = client()
+                .lock()
+                .expect("Panda API lock")
+                .clone()
+                .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
+                .and_then(|api| runtime().block_on(api.reorder_notebooks(parent_id.as_deref(), &ids)));
+            bridge::update(move |app, _| {
+                app.panda.loading = false;
+                match result {
+                    Ok(notebooks) => {
+                        app.panda.notebooks = notebooks;
+                        app.panda.status = "Notebook order updated".into();
                     }
                     Err(error) => app.panda.status = error.message,
                 }
@@ -1153,6 +1620,71 @@ impl super::App {
                             app.panda.draft_markdown.push_str(&link);
                             app.panda_edit();
                             app.panda.status = format!("Uploaded {}", filename);
+                        }
+                    }
+                    Err(error) => app.panda.status = error.message,
+                }
+            });
+        });
+    }
+
+    pub fn panda_upload_clipboard_image(&mut self, data_url: String) {
+        use base64::Engine as _;
+        let Some(active) = self.panda.active.clone() else {
+            self.panda.status = "Open a note before pasting an image".into();
+            return;
+        };
+        let Some((header, encoded)) = data_url.split_once(',') else {
+            self.panda.status = "Clipboard image is not a data URL".into();
+            return;
+        };
+        let mime = header
+            .strip_prefix("data:")
+            .and_then(|head| head.strip_suffix(";base64"))
+            .filter(|mime| mime.starts_with("image/"))
+            .unwrap_or("image/png")
+            .to_string();
+        let bytes = match base64::engine::general_purpose::STANDARD.decode(encoded) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.panda.status = format!("Could not read clipboard image: {error}");
+                return;
+            }
+        };
+        self.panda.loading = true;
+        thread::spawn(move || {
+            let result = client()
+                .lock()
+                .expect("Panda API lock")
+                .clone()
+                .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
+                .and_then(|api| {
+                    let base_url = api.base_url.clone();
+                    runtime()
+                        .block_on(api.upload_resource_bytes(&active.id, "clipboard-image.png", &mime, bytes))
+                        .map(|resource| (base_url, resource))
+                });
+            bridge::update(move |app, _| {
+                app.panda.loading = false;
+                match result {
+                    Ok((base_url, resource)) => {
+                        if app.panda.active.as_ref().is_some_and(|memo| memo.id == active.id) {
+                            let filename = resource.filename.unwrap_or_else(|| "clipboard-image.png".into());
+                            let origin = ["/panda/api/v1", "/panda/v1", "/api/v1"]
+                                .iter()
+                                .find_map(|suffix| base_url.strip_suffix(suffix))
+                                .unwrap_or(&base_url);
+                            let url = format!("{origin}{}", resource.url);
+                            let link = format!("![clipboard image]({url})");
+                            if !app.panda.draft_markdown.is_empty() && !app.panda.draft_markdown.ends_with('\n') {
+                                app.panda.draft_markdown.push('\n');
+                            }
+                            if !app.panda.draft_markdown.is_empty() {
+                                app.panda.draft_markdown.push('\n');
+                            }
+                            app.panda.draft_markdown.push_str(&link);
+                            app.panda_edit();
+                            app.panda.status = format!("Uploaded {filename}");
                         }
                     }
                     Err(error) => app.panda.status = error.message,
@@ -1566,6 +2098,55 @@ impl super::App {
         });
     }
 
+    pub fn panda_quick_capture(&mut self, raw_title: String, markdown: String) {
+        let title = if raw_title.trim().is_empty() { "Quick Capture".to_string() } else { raw_title.trim().to_string() };
+        if markdown.trim().is_empty() {
+            self.panda.status = "Write something before capturing".into();
+            return;
+        }
+        let notebook_id = self.panda.selected_notebook.clone().or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
+        let Some(notebook_id) = notebook_id else {
+            self.panda.status = "Create a notebook on Panda Server first".into();
+            return;
+        };
+        self.panda.loading = true;
+        thread::spawn(move || {
+            let result = client()
+                .lock()
+                .expect("Panda API lock")
+                .clone()
+                .ok_or_else(|| "Connect to Panda Server first".to_string())
+                .and_then(|api| runtime().block_on(api.create_memo(&notebook_id, &title, &markdown)).map_err(|error| error.message));
+            bridge::update(move |app, _| {
+                app.panda.loading = false;
+                match result {
+                    Ok(memo) => {
+                        app.panda.memos.retain(|item| item.id != memo.id);
+                        app.panda.memos.insert(
+                            0,
+                            MemoRecord {
+                                id: memo.id,
+                                title: memo.title,
+                                excerpt: memo_excerpt(&memo.markdown),
+                                updated_at: String::new(),
+                                notebook_id: memo.notebook_id,
+                                tags: memo.tags,
+                                revision: memo.revision,
+                                content_hash: memo.content_hash,
+                                etag: memo.etag,
+                                is_pinned: false,
+                                is_archived: false,
+                                is_deleted: false,
+                            },
+                        );
+                        app.panda.status = "Quick capture saved".into();
+                    }
+                    Err(error) => app.panda.status = error,
+                }
+            });
+        });
+    }
+
     pub fn panda_edit(&mut self) {
         let markdown = self.panda.draft_markdown.clone();
         let title = self.panda.draft_title.clone();
@@ -1687,5 +2268,92 @@ impl super::App {
                 bridge::update(move |app, _| app.panda.status = format!("Local draft kept. Conflict copy failed: {error}"));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_panda_sync_api_fixtures() {
+        let page: SyncPullPage = serde_json::from_value(serde_json::json!({
+            "protocol_version": 1,
+            "sync_epoch": 7,
+            "cursor": 42,
+            "has_more": false,
+            "changes": [{
+                "id": 42,
+                "entity_type": "todo",
+                "entity_id": "todo-1",
+                "operation": "upsert",
+                "payload_kind": "full",
+                "payload_json": "{\"id\":\"todo-1\",\"title\":\"Call\",\"note\":\"\",\"status\":\"open\",\"priority\":1,\"revision\":3,\"etag\":\"todo-v3\",\"is_deleted\":false}",
+                "created_at": "2026-12-02T00:00:00Z"
+            }]
+        }))
+        .expect("sync pull fixture");
+
+        assert_eq!(page.cursor, 42);
+        assert_eq!(page.sync_epoch, 7);
+        let todo: TodoRecord = serde_json::from_str(page.changes[0].payload_json.as_deref().unwrap()).expect("todo payload fixture");
+        assert_eq!(todo.title, "Call");
+        assert_eq!(todo.revision, 3);
+    }
+
+    #[test]
+    fn remote_active_note_refreshes_when_local_editor_is_clean() {
+        let mut state = PandaState::default();
+        state.active =
+            Some(ActiveMemo { id: "memo-1".into(), title: Some("Old title".into()), markdown: "old body".into(), ..ActiveMemo::default() });
+        state.saved_title = "Old title".into();
+        state.saved_text = "old body".into();
+        state.draft_title = state.saved_title.clone();
+        state.draft_markdown = state.saved_text.clone();
+
+        apply_workspace_sync(
+            &mut state,
+            WorkspaceSync {
+                active_remote_changed: true,
+                active_reload: Some(ActiveMemo {
+                    id: "memo-1".into(),
+                    title: Some("New title".into()),
+                    markdown: "new body".into(),
+                    ..ActiveMemo::default()
+                }),
+                ..WorkspaceSync::default()
+            },
+        );
+
+        assert_eq!(state.draft_title, "New title");
+        assert_eq!(state.draft_markdown, "new body");
+        assert!(!state.conflict);
+    }
+
+    #[test]
+    fn remote_note_change_keeps_a_dirty_local_draft() {
+        let mut state = PandaState::default();
+        state.active = Some(ActiveMemo { id: "memo-1".into(), ..ActiveMemo::default() });
+        state.saved_title = "Saved".into();
+        state.draft_title = "Local edit".into();
+        state.saved_text = "body".into();
+        state.draft_markdown = "body".into();
+
+        apply_workspace_sync(
+            &mut state,
+            WorkspaceSync {
+                active_remote_changed: true,
+                active_reload: Some(ActiveMemo {
+                    id: "memo-1".into(),
+                    title: Some("Remote".into()),
+                    markdown: "remote".into(),
+                    ..ActiveMemo::default()
+                }),
+                ..WorkspaceSync::default()
+            },
+        );
+
+        assert_eq!(state.draft_title, "Local edit");
+        assert!(state.conflict);
     }
 }

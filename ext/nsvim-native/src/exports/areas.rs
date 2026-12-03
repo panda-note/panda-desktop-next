@@ -62,6 +62,11 @@ impl Shell {
         crate::bridge::send(|_| current().1.focus());
     }
 
+    /// Open the app's appearance and editor settings from any workspace.
+    pub fn open_settings() {
+        crate::bridge::update(|a, _| a.open_settings());
+    }
+
     /// The user asked to close the window. The app decides: it quits, or warns about unsaved
     /// edits first.
     pub fn close_requested() {

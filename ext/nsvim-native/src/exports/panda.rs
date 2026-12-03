@@ -7,8 +7,10 @@ use crate::app::App;
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaNotebook {
     pub id: String,
+    pub parent_id: String,
     pub name: String,
     pub depth: i32,
+    pub sort_order: i32,
     pub memo_count: i64,
 }
 
@@ -36,6 +38,7 @@ pub struct PandaTodo {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaViewState {
+    pub confirm_permanent_delete: bool,
     pub server_url: String,
     pub server_profiles: Vec<String>,
     pub connected: bool,
@@ -72,6 +75,7 @@ pub struct PandaViewState {
 fn view(a: &App) -> PandaViewState {
     let p = &a.panda;
     PandaViewState {
+        confirm_permanent_delete: p.confirm_permanent_delete,
         server_url: p.server_url.clone(),
         server_profiles: p.server_profiles.clone(),
         connected: p.connected,
@@ -80,7 +84,14 @@ fn view(a: &App) -> PandaViewState {
         notebooks: p
             .notebooks
             .iter()
-            .map(|n| PandaNotebook { id: n.id.clone(), name: n.name.clone(), depth: n.depth, memo_count: n.memo_count })
+            .map(|n| PandaNotebook {
+                id: n.id.clone(),
+                parent_id: n.parent_id.clone().unwrap_or_default(),
+                name: n.name.clone(),
+                depth: n.depth,
+                sort_order: n.sort_order,
+                memo_count: n.memo_count,
+            })
             .collect(),
         memos: p
             .memos
@@ -154,6 +165,11 @@ impl Panda {
         crate::bridge::update(move |a, _| a.panda_connect(server_url, token));
     }
 
+    /// Save the preference that asks before permanently deleting a note.
+    pub fn set_confirm_permanent_delete(enabled: bool) {
+        crate::bridge::update(move |a, _| a.panda_set_confirm_permanent_delete(enabled));
+    }
+
     /// Select a notebook, or all notes when the id is empty.
     pub fn filter_notebook(notebook_id: String) {
         crate::bridge::update(move |a, _| a.panda_filter_notebook((!notebook_id.is_empty()).then_some(notebook_id)));
@@ -172,6 +188,11 @@ impl Panda {
     /// Rename a notebook.
     pub fn rename_notebook(notebook_id: String, name: String) {
         crate::bridge::update(move |a, _| a.panda_rename_notebook(notebook_id, name));
+    }
+
+    /// Move a notebook up or down among its siblings.
+    pub fn move_notebook(notebook_id: String, direction: i32) {
+        crate::bridge::update(move |a, _| a.panda_move_notebook(notebook_id, direction));
     }
 
     /// Delete an empty notebook. The server protects the inbox and notebooks with notes.
@@ -229,6 +250,11 @@ impl Panda {
         crate::bridge::update(move |a, _| a.panda_upload_attachment(path));
     }
 
+    /// Upload an image data URL from the system clipboard and insert its Markdown link.
+    pub fn upload_clipboard_image(data_url: String) {
+        crate::bridge::update(move |a, _| a.panda_upload_clipboard_image(data_url));
+    }
+
     /// Open a note for editing.
     pub fn open_memo(memo_id: String) {
         crate::bridge::update(move |a, _| a.panda_open_memo(memo_id));
@@ -237,6 +263,11 @@ impl Panda {
     /// Create a note in the selected notebook.
     pub fn create_memo() {
         crate::bridge::update(|a, _| a.panda_create_memo());
+    }
+
+    /// Save a short note directly to the selected or default notebook.
+    pub fn quick_capture(title: String, markdown: String) {
+        crate::bridge::update(move |a, _| a.panda_quick_capture(title, markdown));
     }
 
     /// Search notes by text.

@@ -61,9 +61,6 @@ function Editor(props: { screen: () => ScreenState; onOpenNotes: () => void }) {
       <StatusLine />
       <CommandLine />
       <Overlays />
-      <If when={props.screen().settings}>
-        <Settings />
-      </If>
     </View>
   );
 }
@@ -71,16 +68,27 @@ function Editor(props: { screen: () => ScreenState; onOpenNotes: () => void }) {
 function App() {
   const screen = signal<ScreenState>({ setup: false, settings: false, tree: false });
   const showEditor = signal(false);
-  Shell.onChange((s) => screen.set(s));
+  Shell.onChange((s) => {
+    screen.set(s);
+    if (s.tree) showEditor.set(true);
+  });
+  Welcome.onChange((state) => {
+    if (state.show) showEditor.set(true);
+  });
   // The window stays open on a close press (Workspace sets closeOnPress false): the app
   // decides whether it quits. The web and the terminal have no window, and currentWindow()
   // throws there.
   if (hasWindows) currentWindow().on("closePress", () => Shell.closeRequested());
   return (
     <Workspace>
-      <If when={showEditor()} else={<PandaDesktop onOpenEditor={() => showEditor.set(true)} />}>
-        <Editor screen={screen} onOpenNotes={() => showEditor.set(false)} />
-      </If>
+      <View class="flex-1 min-h-0">
+        <If when={showEditor()} else={<PandaDesktop onOpenEditor={() => showEditor.set(true)} />}>
+          <Editor screen={screen} onOpenNotes={() => showEditor.set(false)} />
+        </If>
+        <If when={screen().settings}>
+          <Settings />
+        </If>
+      </View>
     </Workspace>
   );
 }

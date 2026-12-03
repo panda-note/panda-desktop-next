@@ -397,9 +397,7 @@ impl App {
             match nvim {
                 Some(' ') => self.cfg.keys.leader = "space".into(),
                 Some('\\') => self.cfg.keys.leader = "backslash".into(),
-                Some(c) => {
-                    note = format!("Neovim's leader is '{c}'. Panda Desktop Next keeps {}. ", self.cfg.keys.leader)
-                }
+                Some(c) => note = format!("Neovim's leader is '{c}'. Panda Desktop Next keeps {}. ", self.cfg.keys.leader),
                 None => {}
             }
         }

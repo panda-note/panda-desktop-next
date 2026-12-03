@@ -22,10 +22,14 @@ Use Panda Server's HTTP API as the source of truth. Run network and disk work of
 - [x] Add archive and unarchive actions and permanent deletion from trash.
 - [x] Add a global Archive view and retain the archive state in the note list.
 - [x] Add deletion for empty notebooks (the server rejects non-empty notebooks and the inbox).
-- [ ] Add notebook move actions when the server exposes a move endpoint.
-- [x] Add a Markdown preview for headings, lists, quotes, and fenced code blocks.
-- [x] Add Markdown formatting snippets, link insertion, and attachment upload.
-- [ ] Match selection-aware rich formatting and the remaining Panda editor actions.
+- [x] Reorder sibling notebooks with the server's complete-set reorder endpoint.
+- [x] Add a rich Markdown editor with selection-aware headings, inline marks, quotes, lists, and links.
+- [x] Add a full Markdown preview, link insertion, and attachment upload.
+- [x] Add a quick-capture flow that saves directly into the selected or default notebook.
+- [x] Paste clipboard images into notes through Panda Server resource uploads.
+- [x] Clean Markdown spacing and trailing whitespace from the editor toolbar.
+- [x] Add workspace shortcuts for new note, refresh, Quick Capture, and image paste.
+- [x] Add a Panda workspace preference for permanent-delete confirmation.
 
 ## Tasks and synchronization
 
@@ -36,12 +40,17 @@ Use Panda Server's HTTP API as the source of truth. Run network and disk work of
 - [x] Edit task notes, due dates, priority, and linked notes.
 - [x] Move tasks to trash and load all task pages.
 - [x] Persist per-server credentials securely across launches.
-- [ ] Add incremental refresh for large workspaces.
+- [x] Add per-server incremental sync cursors and recover from server sync-epoch compaction.
+- [x] Apply remote memo, notebook, and task changes without reloading every workspace list.
 
 ## Product finish
 
 - [x] Open the notes workspace by default and keep the Vim editor available as a second workspace.
-- [ ] Match Panda Desktop's navigation, command shortcuts, settings, and light/dark themes.
+- [x] Define Panda light and dark palettes and follow the app's active color scheme.
+- [x] Open the app's appearance and editor settings from the Panda workspace.
+- [x] Match Panda Desktop's workspace-level command shortcuts and add Panda-specific settings.
 - [x] Replace the upstream NsVim artwork and rebrand platform installer labels and release assets.
 - [x] Point in-app release checks and update archives at the Panda Desktop Next GitHub repo.
-- [ ] Add API fixture coverage, app workflow coverage, and a Windows/macOS/Linux build check.
+- [x] Add Panda sync API fixture and state-merge coverage.
+- [ ] Add a headless Panda app workflow test after the NSH runner can pass children into `Workspace` reliably.
+- [x] Keep the existing Linux/macOS/Windows CI compile checks for each desktop target.

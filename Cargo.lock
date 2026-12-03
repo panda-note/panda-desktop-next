@@ -3841,6 +3841,7 @@ dependencies = [
 name = "nsvim-native"
 version = "0.2.5"
 dependencies = [
+ "base64 0.22.1",
  "dirs",
  "editor-core",
  "globset",

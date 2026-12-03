@@ -38,7 +38,8 @@ impl App {
         match checked.result {
             Ok(Some(release)) => {
                 let cur = env!("CARGO_PKG_VERSION");
-                self.ed.message(format!("Panda Desktop Next {} is available (you have {cur}). Run :Update to install it.", release.version));
+                self.ed
+                    .message(format!("Panda Desktop Next {} is available (you have {cur}). Run :Update to install it.", release.version));
                 self.update = Some(release);
             }
             Ok(None) if checked.manual => {

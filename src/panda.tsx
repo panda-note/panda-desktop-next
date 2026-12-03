@@ -1,8 +1,9 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Clipboard, keymap, Scroll, signal, Text, View } from "nsh";
+import { Button, Input, RichEditor, TextView, createRichEditor, setBlockType, toggleMark, wrapIn, wrapInList } from "nsh/base";
 import { Panda, type PandaViewState, Shell } from "nsvim-native";
 
 const blank: PandaViewState = {
+  confirmPermanentDelete: true,
   serverUrl: "",
   serverProfiles: [],
   connected: false,
@@ -36,38 +37,22 @@ const blank: PandaViewState = {
   conflict: false,
 };
 
+function cleanMarkdown(markdown: string) {
+  const lines = markdown.split("\n").map((line) => line.trimEnd());
+  const cleaned: string[] = [];
+  for (const line of lines) {
+    if (!line.trim() && !cleaned.at(-1)?.trim()) continue;
+    cleaned.push(line);
+  }
+  const result = cleaned.join("\n").trim();
+  return result ? `${result}\n` : "";
+}
+
 function press(action: () => void) {
   return () => {
     action();
     Shell.focusKeys();
   };
-}
-
-type MarkdownBlock = { kind: "heading" | "subheading" | "quote" | "list" | "code" | "rule" | "paragraph"; text: string };
-
-function markdownBlocks(markdown: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
-  const code: string[] = [];
-  let inCode = false;
-  for (const line of markdown.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("```")) {
-      if (inCode) blocks.push({ kind: "code", text: code.join("\n") });
-      code.length = 0;
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) { code.push(line); continue; }
-    if (!trimmed) continue;
-    if (/^#{1}\s/.test(trimmed)) blocks.push({ kind: "heading", text: trimmed.replace(/^#\s+/, "") });
-    else if (/^#{2,6}\s/.test(trimmed)) blocks.push({ kind: "subheading", text: trimmed.replace(/^#{2,6}\s+/, "") });
-    else if (/^(---+|___+|\*\*\*+)$/.test(trimmed)) blocks.push({ kind: "rule", text: "" });
-    else if (trimmed.startsWith("> ")) blocks.push({ kind: "quote", text: trimmed.slice(2) });
-    else if (/^([-*+]\s|\d+\.\s)/.test(trimmed)) blocks.push({ kind: "list", text: trimmed });
-    else blocks.push({ kind: "paragraph", text: line });
-  }
-  if (code.length) blocks.push({ kind: "code", text: code.join("\n") });
-  return blocks;
 }
 
 export function PandaDesktop(props: { onOpenEditor: () => void }) {
@@ -86,10 +71,34 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
   const tagMemo = signal("");
   const confirmPermanentDelete = signal("");
   const confirmNotebookDelete = signal("");
+  const quickCaptureOpen = signal(false);
+  const preferencesOpen = signal(false);
+  const quickCaptureTitle = signal("");
+  const quickCaptureMarkdown = signal("");
+  const richEditor = createRichEditor({ content: "", format: "markdown", plugins: ["starter", "markdown"] });
+  const activeEditorMemo = signal("");
+  const syncingEditorMarkdown = signal<string | null>(null);
+  keymap.bind("mod+n", () => { if (state().connected) Panda.createMemo(); });
+  keymap.bind("mod+r", () => { if (state().connected) Panda.refresh(); });
+  keymap.bind("ctrl+shift+space", () => { if (state().connected) quickCaptureOpen.set(true); });
+  keymap.bind("ctrl+shift+v", async () => {
+    const image = await Clipboard.readImage();
+    if (image) Panda.uploadClipboardImage(image.url);
+  });
   Panda.onChange((next) => {
     state.set(next);
+    if (next.activeMemoId !== activeEditorMemo() || richEditor.getMarkdown() !== next.markdown) {
+      syncingEditorMarkdown.set(next.markdown);
+      richEditor.setContent(next.markdown, "markdown");
+      activeEditorMemo.set(next.activeMemoId);
+    }
     if (next.serverUrl && !server()) server.set(next.serverUrl);
     if (next.search !== search()) search.set(next.search);
+    if (!next.loading && next.status === "Quick capture saved") {
+      quickCaptureTitle.set("");
+      quickCaptureMarkdown.set("");
+      quickCaptureOpen.set(false);
+    }
     if (next.activeMemoId !== tagMemo()) {
       tagMemo.set(next.activeMemoId);
       tagDraft.set(next.activeTags);
@@ -105,6 +114,15 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
         <Button onPress={press(props.onOpenEditor)} class="h-7 rounded-(--radius) px-2 hover:bg-muted">
           <Text class="text-xs text-muted-foreground">Code editor</Text>
         </Button>
+        <Button onPress={press(() => Shell.openSettings())} class="h-7 rounded-(--radius) px-2 hover:bg-muted">
+          <Text class="text-xs text-muted-foreground">Settings</Text>
+        </Button>
+        <Button onPress={press(() => preferencesOpen.set(!preferencesOpen()))} class="h-7 rounded-(--radius) px-2 hover:bg-muted">
+          <Text class="text-xs text-muted-foreground">Panda settings</Text>
+        </Button>
+        <Button onPress={press(() => quickCaptureOpen.set(!quickCaptureOpen()))} disabled={!state().connected} class="h-7 rounded-(--radius) px-2 hover:bg-muted disabled:opacity-40">
+          <Text class="text-xs text-muted-foreground">Quick capture</Text>
+        </Button>
         <If when={state().saving}>
           <Text class="text-xs text-muted-foreground">Saving</Text>
         </If>
@@ -115,6 +133,32 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
           <Text class="text-xs font-medium text-primary-foreground">New note</Text>
         </Button>
       </View>
+
+      <If when={preferencesOpen()}>
+        <View class="shrink-0 flex-row items-center gap-3 border-b border-border bg-muted/30 px-4 py-2">
+          <Text class="text-xs font-semibold text-foreground">Panda workspace</Text>
+          <Button onPress={press(() => Panda.setConfirmPermanentDelete(!state().confirmPermanentDelete))} class="rounded-(--radius) px-2 py-1 hover:bg-muted">
+            <Text class="text-xs text-muted-foreground">{state().confirmPermanentDelete ? "✓ Confirm permanent deletion" : "Permanent deletion confirmation off"}</Text>
+          </Button>
+          <Text class="text-xs text-muted-foreground">Ctrl+Shift+Space Quick Capture · Ctrl+Shift+V paste image · Mod+N new note · Mod+R refresh</Text>
+        </View>
+      </If>
+
+      <If when={quickCaptureOpen()}>
+        <View class="shrink-0 gap-2 border-b border-border bg-muted/30 px-4 py-3">
+          <View class="flex-row items-center gap-2">
+            <Text class="w-24 text-xs font-semibold text-muted-foreground">Quick capture</Text>
+            <Input value={quickCaptureTitle()} onChange={({ value }) => quickCaptureTitle.set(value)} placeholder="Title (optional)" class="h-8 flex-1 rounded-(--radius) border border-input bg-background px-2 text-sm text-foreground" accessibilityLabel="Quick capture title" />
+          <Button onPress={press(() => Panda.quickCapture(quickCaptureTitle(), quickCaptureMarkdown()))} disabled={!state().connected || state().loading || !quickCaptureMarkdown().trim()} class="h-8 rounded-(--radius) bg-primary px-3 disabled:opacity-40">
+              <Text class="text-xs font-medium text-primary-foreground">Save</Text>
+            </Button>
+            <Button onPress={press(() => quickCaptureOpen.set(false))} class="h-8 rounded-(--radius) px-2 hover:bg-muted">
+              <Text class="text-xs text-muted-foreground">Close</Text>
+            </Button>
+          </View>
+          <Input value={quickCaptureMarkdown()} onChange={({ value }) => quickCaptureMarkdown.set(value)} multiline autoFocus={quickCaptureOpen()} placeholder="Capture an idea, task, or note…" class="min-h-20 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground" accessibilityLabel="Quick capture content" />
+        </View>
+      </If>
 
       <View class="flex-1 min-h-0 flex-row">
         <View class="w-[210px] shrink-0 border-r border-border bg-muted/30">
@@ -175,10 +219,20 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
             </Button>
             <Each of={state().notebooks} key={(notebook: PandaViewState["notebooks"][number]) => notebook.id}>
               {(notebook) => (
-                <Button onPress={press(() => { Panda.filterNotebook(notebook().id); notebookName.set(notebook().name); })} class={`h-8 flex-row items-center justify-between rounded-(--radius) px-2 ${state().selectedNotebook === notebook().id ? "bg-accent" : "hover:bg-muted"}`}>
-                  <Text class={`truncate text-sm ${state().selectedNotebook === notebook().id ? "text-accent-foreground" : "text-foreground"}`}>{`${"  ".repeat(notebook().depth)}${notebook().name}`}</Text>
-                  <Text class="text-xs text-muted-foreground">{String(notebook().memoCount)}</Text>
-                </Button>
+                <View class={`h-8 flex-row items-center rounded-(--radius) ${state().selectedNotebook === notebook().id ? "bg-accent" : "hover:bg-muted"}`}>
+                  <Button onPress={press(() => { Panda.filterNotebook(notebook().id); notebookName.set(notebook().name); })} class="min-w-0 flex-1 flex-row items-center justify-between px-2">
+                    <Text class={`truncate text-sm ${state().selectedNotebook === notebook().id ? "text-accent-foreground" : "text-foreground"}`}>{`${"  ".repeat(notebook().depth)}${notebook().name}`}</Text>
+                    <Text class="text-xs text-muted-foreground">{String(notebook().memoCount)}</Text>
+                  </Button>
+                  <View class="flex-row pr-1">
+                    <Button onPress={press(() => Panda.moveNotebook(notebook().id, -1))} accessibilityLabel={`Move ${notebook().name} up`} disabled={state().loading} class="rounded px-1 hover:bg-background disabled:opacity-30">
+                      <Text class="text-[10px] text-muted-foreground">↑</Text>
+                    </Button>
+                    <Button onPress={press(() => Panda.moveNotebook(notebook().id, 1))} accessibilityLabel={`Move ${notebook().name} down`} disabled={state().loading} class="rounded px-1 hover:bg-background disabled:opacity-30">
+                      <Text class="text-[10px] text-muted-foreground">↓</Text>
+                    </Button>
+                  </View>
+                </View>
               )}
             </Each>
             <If when={state().tags.length > 0}>
@@ -270,7 +324,7 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
                       <Text class="text-[10px] text-muted-foreground">Restore</Text>
                     </Button>
                     <Button onPress={press(() => {
-                      if (confirmPermanentDelete() === memo().id) {
+                      if (!state().confirmPermanentDelete || confirmPermanentDelete() === memo().id) {
                         Panda.deleteMemoPermanently(memo().id);
                         confirmPermanentDelete.set("");
                       } else {
@@ -357,25 +411,49 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
             <View class="min-h-9 shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border px-5 py-1">
               <Text class="mr-1 text-xs text-muted-foreground">Markdown</Text>
               <Each of={[
-                ["H1", "# Heading"], ["H2", "## Heading"], ["Bold", "**bold text**"], ["Italic", "*italic text*"],
-                ["Code", "`code`"], ["Quote", "> quote"], ["List", "- list item"], ["Link", "[link text](https://)"],
-              ]} key={(item: string[]) => item[0]}>
+                ["H1", () => richEditor.run(setBlockType("heading", { level: 1 }))],
+                ["H2", () => richEditor.run(setBlockType("heading", { level: 2 }))],
+                ["Bold", () => richEditor.run(toggleMark("bold"))],
+                ["Italic", () => richEditor.run(toggleMark("italic"))],
+                ["Code", () => richEditor.run(toggleMark("code"))],
+                ["Quote", () => richEditor.run(wrapIn("blockquote"))],
+                ["List", () => richEditor.run(wrapInList("bulletList"))],
+                ["Link", () => richEditor.insertContent("[link text](https://)", "markdown")],
+              ]} key={(item: (string | (() => boolean))[]) => String(item[0])}>
                 {(item) => (
-                  <Button onPress={press(() => {
-                    const current = state().markdown;
-                    const separator = !current ? "" : current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n";
-                    Panda.edit(`${current}${separator}${item()[1]}`);
-                  })} class="rounded-(--radius) px-2 py-1 hover:bg-muted">
+                  <Button onPress={() => {
+                    const act = item()[1] as () => void;
+                    act();
+                    const markdown = richEditor.getMarkdown();
+                    syncingEditorMarkdown.set(markdown);
+                    Panda.edit(markdown);
+                    richEditor.focus();
+                  }} class="rounded-(--radius) px-2 py-1 hover:bg-muted">
                     <Text class="text-[10px] text-muted-foreground">{item()[0]}</Text>
                   </Button>
                 )}
               </Each>
+              <Button onPress={() => {
+                const markdown = cleanMarkdown(richEditor.getMarkdown());
+                syncingEditorMarkdown.set(markdown);
+                richEditor.setContent(markdown, "markdown");
+                Panda.edit(markdown);
+                richEditor.focus();
+              }} class="rounded-(--radius) px-2 py-1 hover:bg-muted">
+                <Text class="text-[10px] text-muted-foreground">Clean Markdown</Text>
+              </Button>
             </View>
             <View class="shrink-0 flex-row items-center gap-2 border-b border-border px-5 py-1.5">
               <Text class="text-xs text-muted-foreground">Attachment path</Text>
               <Input value={attachmentPath()} onChange={({ value }) => attachmentPath.set(value)} placeholder="/path/to/file.png" class="h-7 flex-1 rounded-(--radius) border border-input bg-background px-2 text-xs text-foreground" accessibilityLabel="File path to upload as an attachment" />
               <Button onPress={press(() => Panda.uploadAttachment(attachmentPath()))} disabled={state().loading || !attachmentPath().trim()} class="rounded-(--radius) bg-secondary px-2 py-1 disabled:opacity-40">
                 <Text class="text-[10px] text-secondary-foreground">Upload</Text>
+              </Button>
+              <Button onPress={async () => {
+                const image = await Clipboard.readImage();
+                if (image) Panda.uploadClipboardImage(image.url);
+              }} disabled={!state().hasActiveMemo || state().loading} class="rounded-(--radius) bg-secondary px-2 py-1 disabled:opacity-40">
+                <Text class="text-[10px] text-secondary-foreground">Paste image (Ctrl+Shift+V)</Text>
               </Button>
             </View>
             <View class="min-h-9 shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border px-5 py-1">
@@ -390,22 +468,24 @@ export function PandaDesktop(props: { onOpenEditor: () => void }) {
                 )}
               </Each>
             </View>
-            <If when={preview()} else={<Input
-                value={state().markdown}
-                onChange={({ value }) => Panda.edit(value)}
-                multiline
-                class="flex-1 min-h-0 bg-background px-6 py-5 font-mono text-sm leading-6 text-foreground"
+            <If when={preview()} else={<RichEditor
+                editor={richEditor}
+                onChange={() => {
+                  const markdown = richEditor.getMarkdown();
+                  if (syncingEditorMarkdown() === markdown) {
+                    syncingEditorMarkdown.set(null);
+                    return;
+                  }
+                  Panda.edit(markdown);
+                }}
+                class="flex-1 min-h-0 bg-background"
+                classes={{ root: "flex-1 min-h-0", content: "min-h-full px-6 py-5 font-mono text-sm leading-6 text-foreground", nodes: { heading: "font-semibold text-foreground", blockquote: "border-l-2 border-primary pl-3 text-muted-foreground", codeBlock: "rounded-(--radius) bg-muted p-3 font-mono text-xs text-foreground" }, marks: { bold: "font-semibold", italic: "italic", code: "rounded bg-muted px-1 font-mono text-sm" } }}
+                placeholder="Write in Markdown…"
                 accessibilityLabel="Note in Markdown"
                 testID="panda-note-editor"
               />}>
               <Scroll class="flex-1 min-h-0 bg-background px-6 py-5">
-                <Each of={markdownBlocks(state().markdown)} key="index">
-                  {(block) => (
-                    <If when={block().kind === "rule"} else={<Text class={`mb-3 ${block().kind === "heading" ? "text-2xl font-semibold text-foreground" : block().kind === "subheading" ? "text-lg font-semibold text-foreground" : block().kind === "quote" ? "border-l-2 border-primary pl-3 italic text-muted-foreground" : block().kind === "code" ? "rounded-(--radius) bg-muted p-3 font-mono text-xs text-foreground" : block().kind === "list" ? "pl-3 text-sm text-foreground" : "text-sm leading-6 text-foreground"}`}>{block().text}</Text>}>
-                      <View class="mb-3 h-px bg-border" />
-                    </If>
-                  )}
-                </Each>
+                <TextView markdown={state().markdown} selectable links="open" class="text-sm leading-6 text-foreground" classes={{ heading1: "mb-3 text-2xl font-semibold", heading2: "mb-3 text-xl font-semibold", heading3: "mb-2 text-lg font-semibold", paragraph: "mb-3", quote: "mb-3 border-l-2 border-primary pl-3 italic text-muted-foreground", code: "rounded-(--radius) bg-muted px-1 font-mono text-xs", codeBlock: "mb-3 rounded-(--radius) bg-muted p-3 font-mono text-xs", list: "mb-3", table: "mb-3 border border-border", tableCell: "border border-border px-2 py-1" }} />
               </Scroll>
             </If>
           </If>}>
