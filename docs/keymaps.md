@@ -16,9 +16,19 @@ and `d` together. `⇧` is Shift. `Enter`, `Esc`, `Tab`, `Backspace`, `Delete`, 
 | `Ctrl+Shift+O` | Pop out the active note. Press it in the floating editor to return the note to the main window. |
 | `Ctrl+Shift+T` | Toggle Always on top in Quick Capture or the floating editor. |
 | `Ctrl+Shift+Space` | Open Quick Capture. |
+| `Ctrl+Shift+N` | Create a Todo. |
 | `Ctrl+Enter` | Save a Quick Capture. |
 
 On macOS, use Command for the first two shortcuts.
+
+In the Panda workspace, `SPC /` opens the global note search popup. It searches note titles
+and full text across notebooks; `Ctrl+Shift+F` opens the same popup. The search field in the
+title bar provides the same search inline. Use the arrow keys or `Tab` / `Shift+Tab` to move
+through results, then `Enter` to open one.
+
+`SPC j` opens or creates today's journal. `SPC n` creates a note, `SPC T` creates a Todo,
+`SPC c` opens Quick Capture, `SPC v` toggles the note preview, `SPC u o` opens the note in a
+floating window, and `SPC u t` toggles Always on top.
 
 The floating editor's leader menu has three commands: `SPC o` returns the note to the
 main window, `SPC w` saves it, and `SPC u t` toggles Always on top. The menu closes
@@ -46,7 +56,8 @@ it. `Esc` or any other key closes the popup. With the Space leader, the status l
 | `SPC f` | Find a file |
 | `SPC o` | Open a project: a recent one, or a folder from the system's dialog. See [Open a project](#open-a-project) |
 | `SPC O` | Open a folder from the system's dialog |
-| `SPC /` | Search the project with ripgrep |
+| `SPC /` | Open global search for Panda notes |
+| `SPC u f` | Search the project with ripgrep |
 | `SPC b` | Pick an open buffer |
 | `SPC e` | Show and focus the file tree. From the tree, hide it |
 | `SPC w` | Write the buffer |
@@ -54,7 +65,8 @@ it. `Esc` or any other key closes the popup. With the Space leader, the status l
 | `SPC q` | Close the buffer. A modified buffer stays open |
 | `SPC Q` | Quit. A modified buffer stops it |
 | `SPC d` | List the diagnostics of this file |
-| `SPC j` | Go to a line. See [Go to line and symbols](#go-to-line-and-symbols) |
+| `SPC j` | Open or create today's journal note |
+| `SPC u g` | Go to a line. See [Go to line and symbols](#go-to-line-and-symbols) |
 | `SPC [`, `SPC ]` | Back, forward in the jump list |
 | `SPC ,` | Open Settings |
 | `SPC ?` | Show every key, with search. See [Key list](#key-list) |
@@ -741,7 +753,7 @@ move goes on the jump list, so Back comes back to it.
 
 | Keys | Does |
 | --- | --- |
-| `Ctrl G` in the classic keymap, `⌘ L` on macOS, `SPC j` | Go to Line. Type a line number, or `line:column`. The cursor moves as you type. `Enter` stays there, `Esc` goes back |
+| `Ctrl G` in the classic keymap, `⌘ L` on macOS, `SPC u g` | Go to Line. Type a line number, or `line:column`. The cursor moves as you type. `Enter` stays there, `Esc` goes back |
 | `Ctrl ⇧ O` in the classic keymap, `⇧ ⌘ O` on macOS, `SPC l s` | Go to Symbol in File. Type to filter. Each row shows the kind and the line |
 | `Ctrl Alt -`, `Ctrl ⇧ -`, `SPC [`, `SPC ]` | Back, Forward in the jump list. On macOS `⌃ -` and `⌃ ⇧ -`, with Control, not ⌘ |
 | The mouse's back and forward buttons | Back, Forward, over the text |

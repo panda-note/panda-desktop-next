@@ -141,7 +141,7 @@ impl App {
             let result = api.ok_or_else(|| "This note has not been downloaded yet".to_string())
                 .and_then(|api| runtime().block_on(api.open_memo(&memo_id)).map_err(|error| error.message));
             if let Ok(note) = &result {
-                cache::save_note(&url, note);
+                let _ = cache::save_note(&url, note);
                 if !has_cache { cache::remember_note(&url, &memo_id); }
             }
             bridge::update_from_worker(move |app, tx| {
@@ -233,12 +233,17 @@ async fn send_capture(api: &PandaApi, capture: &cache::Capture) -> Result<(), St
     #[derive(Deserialize)]
     struct Response { results: Vec<Ack> }
     #[derive(Deserialize)]
-    struct Ack { client_op_id: String, ok: bool, error_code: Option<String> }
+    struct Ack { client_op_id: String, ok: bool, error_code: Option<String>, memo_id: Option<String> }
     let response: Response = api.request(Method::POST, "/sync/push", Some(json!({
         "protocol_version": PROTOCOL_VERSION,
         "device_id": capture.device_id,
         "items": [{ "client_op_id": capture.id, "op": "memo.create", "title": "Untitle", "markdown": capture.markdown, "notebook_id": capture.notebook_id }],
     }))).await.map_err(|error| error.message)?;
     let ack = response.results.into_iter().find(|ack| ack.client_op_id == capture.id).ok_or("No capture acknowledgement")?;
-    if ack.ok { Ok(()) } else { Err(ack.error_code.unwrap_or_else(|| "Capture sync failed".into())) }
+    if !ack.ok { return Err(ack.error_code.unwrap_or_else(|| "Capture sync failed".into())); }
+    let id = ack.memo_id.ok_or("No memo ID in the capture acknowledgement")?;
+    let summary = api.changed_memos(std::slice::from_ref(&id)).await.map_err(|error| error.message)?
+        .into_iter().next().ok_or("No summary for the synced capture")?;
+    let note = api.open_memo(&id).await.map_err(|error| error.message)?;
+    cache::keep_synced_capture(&api.base_url, summary, &note).map_err(|error| error.to_string())
 }

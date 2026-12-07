@@ -6,17 +6,11 @@ import { Controls, DRAG } from "./title-bar";
 
 export function AppTitleBar(props: {
   showMenus: boolean;
-  loading: boolean;
-  status: string;
   search: JSX.Element;
 }) {
   const menuAvailable = MainMenu.shown();
   const showMenuBar = () => menuAvailable && props.showMenus;
   const menuFont = () => ({ family: "system-ui", size: 12 });
-  const statusText = () => {
-    if (props.loading && !props.status.startsWith("Connecting")) return "Syncing…";
-    return ["Connected", "Saving", "Saved"].includes(props.status) ? "" : props.status;
-  };
 
   return (
     <View
@@ -40,11 +34,7 @@ export function AppTitleBar(props: {
       }>
         <MainMenuBar font={menuFont} />
       </If>
-      <View class="min-w-0 flex-1 self-stretch flex-row items-center px-2" desktop={DRAG}>
-        <If when={!!statusText()}>
-          <Text class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{statusText()}</Text>
-        </If>
-      </View>
+      <View class="min-w-0 flex-1 self-stretch" desktop={DRAG} />
       {props.search}
       <Controls side="right" />
     </View>

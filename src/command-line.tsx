@@ -19,7 +19,14 @@ const TONE = {
 
 /** The command line. It shows always in vim, and in the classic keymap only for a command or
  * a message. */
-export function CommandLine(props: { showMode?: boolean; saveStatus?: string; saveConflict?: boolean } = {}) {
+export function CommandLine(props: {
+  showMode?: boolean;
+  saveStatus?: string;
+  saveConflict?: boolean;
+  workspaceStatus?: string;
+  capturesWaiting?: number;
+  testID?: string;
+} = {}) {
   const font = useFont();
   // Vim is the default keymap: the line shows from the first frame, so the text area keeps
   // its height.
@@ -37,15 +44,15 @@ export function CommandLine(props: { showMode?: boolean; saveStatus?: string; sa
   const status = signal<StatusState | null>(null);
   effect(() => Status.onChange((s) => status.set(s)));
   return (
-    <If when={command().shows || !!props.saveStatus}>
-      <View class="h-6 shrink-0 flex-row items-center gap-2 overflow-hidden border-t border-border pr-2 bg-background" testID="command-line">
+    <If when={command().shows || props.workspaceStatus !== undefined || !!props.saveStatus}>
+      <View class="h-6 self-stretch shrink-0 flex-row items-center gap-2 overflow-hidden border-t border-border pr-2 bg-background" testID={props.testID ?? "command-line"}>
         <If when={props.showMode && status()?.badge}>
           {(badge) => (
             <ModeBadge font={font} badge={badge()} color={status()?.modeColor ?? "primary"} />
           )}
         </If>
         <If when={command().typing} else={<Message font={font} command={command()} />}>
-          <View class="flex-1 flex-row items-center">
+          <View class="min-w-0 flex-1 flex-row items-center">
             <Line font={font} size={SIZE} mono class="text-foreground" testID="command-input">
               {command().before}
             </Line>
@@ -53,6 +60,18 @@ export function CommandLine(props: { showMode?: boolean; saveStatus?: string; sa
             <Line font={font} size={SIZE} mono class="text-foreground" testID="command-after">
               {command().after}
             </Line>
+          </View>
+        </If>
+        <If when={!!props.workspaceStatus || !!props.capturesWaiting}>
+          <View class="max-w-[45%] min-w-0 shrink flex-row items-center gap-2 border-l border-border pl-2">
+            <If when={!!props.workspaceStatus}>
+              <Text class="min-w-0 shrink truncate text-xs text-muted-foreground" testID="panda-workspace-status">{props.workspaceStatus}</Text>
+            </If>
+            <If when={!!props.capturesWaiting}>
+              <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
+                {`${props.capturesWaiting} ${props.capturesWaiting === 1 ? "capture" : "captures"} waiting to sync`}
+              </Text>
+            </If>
           </View>
         </If>
         <If when={!!props.saveStatus}>
@@ -69,7 +88,7 @@ export function CommandLine(props: { showMode?: boolean; saveStatus?: string; sa
 /** A message, an error or the mode, then the hint at the end. */
 function Message(props: { font: () => FontState; command: CommandState }) {
   return (
-    <View class="flex-1 flex-row items-center">
+    <View class="min-w-0 flex-1 flex-row items-center">
       <Line font={props.font} size={SIZE} mono class={TONE[props.command.tone].class} testID={TONE[props.command.tone].id}>
         {props.command.text}
       </Line>

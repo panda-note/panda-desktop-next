@@ -51,6 +51,14 @@ fn smoke_panda_shows_connect_chrome() -> Result<(), String> {
         ui.wait(Duration::from_millis(10)).map_err(|e| e.to_string())?;
     }
     ui.wait_for("text:Panda Note").map_err(|e| e.to_string())?;
-    ui.wait_for("text:/Connect to your Panda Server/").map_err(|e| e.to_string())?;
+    ui.wait_for("id:panda-status-bar >> id:panda-workspace-status").map_err(|e| e.to_string())?;
+    let screen = ui.screen();
+    assert!(screen.matches("id:panda-status-bar >> text:Connect to your Panda Server")?);
+    assert!(!screen.matches("id:panda-title-bar >> text:Connect to your Panda Server")?);
+    let status = screen.layout("id:panda-status-bar")?.ok_or("No workspace status bar")?.bounds;
+    let title = screen.layout("id:panda-title-bar")?.ok_or("No title bar")?.bounds;
+    assert_eq!(status.origin.x, title.origin.x);
+    assert_eq!(status.size.width, title.size.width);
+    assert!((status.origin.y.0 + status.size.height.0 - 800.0).abs() < 1.0);
     Ok(())
 }

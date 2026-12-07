@@ -52,6 +52,14 @@ fn open_recent_lists_the_recent_projects() {
 }
 
 #[test]
+fn quick_capture_is_available_from_the_file_menu() {
+    let app = app();
+    let menus = app.app_menu(&[], false);
+    let Some(Entry::Menu(_, file)) = menus.iter().find(|menu| matches!(menu, Entry::Menu(name, _) if name == "File")) else { panic!() };
+    assert!(file.contains(&Entry::Item("cmd:capture".into(), "Quick Capture…".into())));
+}
+
+#[test]
 fn the_palette_item_opens_the_palette() {
     let mut app = app();
     let mut tx = Tx::new();

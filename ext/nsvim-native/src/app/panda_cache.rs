@@ -169,7 +169,7 @@ pub(super) async fn sync(api: &PandaApi, resume: bool, active_id: Option<&str>, 
         }
     }
     if let Some(note) = &sync.active_reload {
-        save_note(url, note);
+        let _ = save_note(url, note);
     }
     Ok((snapshot, sync))
 }
@@ -185,11 +185,21 @@ pub(super) fn remember_note(url: &str, id: &str) {
     }
 }
 
-pub(super) fn save_note(url: &str, note: &ActiveMemo) {
-    if url.is_empty() || !safe_id(&note.id) { return; }
+pub(super) fn save_note(url: &str, note: &ActiveMemo) -> std::io::Result<()> {
+    if url.is_empty() || !safe_id(&note.id) { return Err(std::io::Error::other("Invalid local note identifier")); }
     let _guard = WRITE.lock().expect("Panda cache lock");
-    if read_note(url, &note.id).is_some_and(|old| old.revision > note.revision) { return; }
-    let _ = write(&instance_dir(url).join("notes").join(format!("{}.json", note.id)), note);
+    if read_note(url, &note.id).is_some_and(|old| old.revision > note.revision) { return Ok(()); }
+    write(&instance_dir(url).join("notes").join(format!("{}.json", note.id)), note)
+}
+
+pub(super) fn keep_synced_capture(url: &str, memo: MemoRecord, note: &ActiveMemo) -> std::io::Result<()> {
+    save_note(url, note)?;
+    let _guard = WRITE.lock().expect("Panda cache lock");
+    let mut snapshot = Snapshot::load(url).ok_or_else(|| std::io::Error::other("No local workspace"))?;
+    if snapshot.memos.iter().any(|row| row.id == memo.id && row.revision >= memo.revision) { return Ok(()); }
+    snapshot.memos.retain(|row| row.id != memo.id);
+    snapshot.memos.insert(0, memo);
+    write(&instance_dir(url).join("workspace.json"), &snapshot)
 }
 
 pub(super) fn update_note_summary(row: &mut MemoRecord, note: &ActiveMemo) -> bool {
@@ -215,7 +225,7 @@ fn update_snapshot(url: &str, edit: impl FnOnce(&mut Snapshot)) -> std::io::Resu
 }
 
 pub(super) fn save_acknowledged_note(url: &str, note: &ActiveMemo) -> std::io::Result<()> {
-    save_note(url, note);
+    save_note(url, note)?;
     update_snapshot(url, |snapshot| snapshot.acknowledge_note(note))
 }
 

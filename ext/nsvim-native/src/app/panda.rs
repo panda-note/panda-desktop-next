@@ -1061,6 +1061,10 @@ impl PandaState {
     pub(crate) fn has_cached_workspace(&self) -> bool {
         self.snapshot.is_some()
     }
+
+    pub(crate) fn syncing(&self) -> bool {
+        self.workspace_syncing || self.capture_syncing
+    }
 }
 
 impl Default for PandaState {

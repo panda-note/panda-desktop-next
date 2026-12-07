@@ -68,6 +68,7 @@ pub struct PandaViewState {
     pub cached_workspace: bool,
     pub captures_waiting: f64,
     pub loading: bool,
+    pub syncing: bool,
     pub status: String,
     pub notebooks: Vec<PandaNotebook>,
     pub memos: Vec<PandaMemo>,
@@ -122,6 +123,7 @@ fn view(a: &App) -> PandaViewState {
         cached_workspace: p.has_cached_workspace(),
         captures_waiting: p.captures_waiting as f64,
         loading: p.loading,
+        syncing: p.syncing(),
         status: p.status.clone(),
         notebooks: p
             .notebooks

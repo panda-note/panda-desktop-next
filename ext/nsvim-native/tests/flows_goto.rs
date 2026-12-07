@@ -45,8 +45,8 @@ fn go_to_line_moves_as_you_type_enter_stays_and_esc_goes_back() {
 #[test]
 fn go_to_line_and_the_jumps_run_from_the_leader_in_the_neovim_keymap() {
     let (_dir, mut f) = rust_flow("neovim", LINES);
-    f.keys(" j");
-    f.settle("SPC j opens Go to Line", |a| picking(a, PickKind::Line));
+    f.keys(" ug");
+    f.settle("SPC u g opens Go to Line", |a| picking(a, PickKind::Line));
     f.keys("99\n");
     assert_eq!(cursor(&f).line, 5, "a line past the end stops at the last line");
     f.press("ctrl+o");

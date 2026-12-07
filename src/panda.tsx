@@ -14,7 +14,7 @@ import { TaskRow, TodoDetail } from "./todo-detail";
 
 const blank: PandaViewState = {
   confirmPermanentDelete: true, journalFolder: "Journal", showMenus: false, serverUrl: "", serverProfiles: [],
-  instanceBusy: false, instanceStatus: "", connected: false, cachedWorkspace: false, capturesWaiting: 0, loading: false,
+  instanceBusy: false, instanceStatus: "", connected: false, cachedWorkspace: false, capturesWaiting: 0, loading: false, syncing: false,
   status: "Connect to your Panda Server", notebooks: [], memos: [], todos: [], todoFilter: "all",
   activeTodoId: "", activeTodoTitle: "", activeTodoNote: "", activeTodoDueDate: "", activeTodoPriority: "",
   activeTodoLinkedMemoId: "", todoEditorDocId: 0, todoDirty: false, todoSaving: false, selectedNotebook: "",
@@ -211,9 +211,16 @@ export function PandaDesktop() {
     Shell.focusKeys();
   };
 
+  const workspaceStatus = () => {
+    const { instanceBusy, instanceStatus, syncing, status } = state();
+    if (instanceBusy && instanceStatus.startsWith("Connecting")) return instanceStatus;
+    if (syncing) return "Syncing…";
+    return ["Connected", "Saving", "Saved"].includes(status) ? "" : status;
+  };
+
   return (
     <View class="min-h-0 flex-1 bg-background">
-      <AppTitleBar showMenus={state().showMenus} loading={state().loading} status={state().status}
+      <AppTitleBar showMenus={state().showMenus}
         search={<GlobalNoteSearch state={state} onSelect={(hit) => openNote(hit.id)} />} />
       <View class="min-h-0 flex-1 flex-row">
         <View class="w-[210px] shrink-0 border-r border-border bg-muted/30">
@@ -300,11 +307,6 @@ export function PandaDesktop() {
               </Each>
             </If>
           </Scroll>
-          <If when={!!state().capturesWaiting}>
-            <Text class="border-t border-border px-2 py-1 text-xs text-muted-foreground">
-              {`${state().capturesWaiting} ${state().capturesWaiting === 1 ? "capture" : "captures"} waiting to sync`}
-            </Text>
-          </If>
         </View>
         <View class="min-w-0 flex-1">
           <If when={state().showingTodos} else={
@@ -348,11 +350,12 @@ export function PandaDesktop() {
           }>
             <TodoDetail state={state} />
           </If>
-          <CommandLine showMode={(state().showingTodos || state().hasActiveMemo) && !preview() && !popout()}
-            saveStatus={state().hasActiveMemo && !state().showingTodos && !popout() ? state().saveStatus : ""}
-            saveConflict={state().conflict} />
         </View>
       </View>
+      <CommandLine testID="panda-status-bar" showMode={(state().showingTodos || state().hasActiveMemo) && !preview() && !popout()}
+        workspaceStatus={workspaceStatus()} capturesWaiting={state().capturesWaiting}
+        saveStatus={state().hasActiveMemo && !state().showingTodos && !popout() ? state().saveStatus : ""}
+        saveConflict={state().conflict} />
     </View>
   );
 }

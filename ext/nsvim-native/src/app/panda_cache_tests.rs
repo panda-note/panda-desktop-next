@@ -44,3 +44,38 @@ fn acknowledged_renames_survive_cached_view_rebuilds_and_invalidate_an_inflight_
     let metadata_only = ActiveMemo { title: Some("Renamed on another device".into()), ..renamed };
     assert!(!snapshot.has_same_revision(&metadata_only));
 }
+
+#[test]
+fn a_synced_capture_stays_available_in_the_cached_list_and_note_body() {
+    let url = format!("https://capture-cache.invalid/{}", super::super::uuid_key());
+    let dir = instance_dir(&url);
+    let snapshot = Snapshot { url: url.clone(), ..Default::default() };
+    write(&dir.join("workspace.json"), &snapshot).unwrap();
+    let memo = MemoRecord {
+        id: "capture-note".into(),
+        title: Some("Untitle".into()),
+        excerpt: "Captured offline".into(),
+        notebook_id: "inbox".into(),
+        revision: 1,
+        etag: "capture-v1".into(),
+        content_hash: "capture-hash".into(),
+        ..Default::default()
+    };
+    let note = ActiveMemo {
+        id: memo.id.clone(),
+        notebook_id: memo.notebook_id.clone(),
+        title: memo.title.clone(),
+        markdown: "Captured offline".into(),
+        revision: memo.revision,
+        etag: memo.etag.clone(),
+        content_hash: memo.content_hash.clone(),
+        ..Default::default()
+    };
+
+    keep_synced_capture(&url, memo, &note).unwrap();
+
+    let cached = Snapshot::load(&url).unwrap();
+    assert_eq!(cached.memos.first().map(|row| row.id.as_str()), Some("capture-note"));
+    assert_eq!(read_note(&url, "capture-note").unwrap().markdown, "Captured offline");
+    std::fs::remove_dir_all(dir).unwrap();
+}

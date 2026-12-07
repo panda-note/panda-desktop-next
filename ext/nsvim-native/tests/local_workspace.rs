@@ -48,7 +48,7 @@ fn cold_start_reads_saved_notes_and_quick_capture_queues_offline() -> Result<(),
     })?;
     ui.wait_for_gone("id:quick-capture-body", Duration::from_secs(4))?;
     assert!(!ui.window_ids()?.iter().any(|id| id == "quick-capture"));
-    ui.wait_for("text:1 capture waiting to sync")?;
+    ui.wait_for("id:panda-status-bar >> text:1 capture waiting to sync")?;
     let saved = std::fs::read_dir(cache.join("captures")).unwrap().next().unwrap().unwrap();
     let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(saved.path()).unwrap()).unwrap();
     assert_eq!(capture["markdown"], "Write offline");

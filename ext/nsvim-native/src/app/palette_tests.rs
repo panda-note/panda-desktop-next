@@ -198,3 +198,15 @@ fn leader_keys_run_the_palette_commands() {
     key(&mut a, KeyInput::ch('b'));
     assert!(matches!(&a.overlay, Overlay::Pick(p) if p.kind == PickKind::Buffers), "SPC b");
 }
+
+#[test]
+fn spc_j_opens_the_journal_command() {
+    assert_eq!(leader_command(None, 'j').map(|command| command.id), Some("today-journal"));
+    let mut a = with_doc(Keymap::Vim, "abc\n");
+    a.panda.connected = false;
+    for ch in [' ', 'j'] {
+        key(&mut a, KeyInput::ch(ch));
+    }
+    assert_eq!(a.panda.ui_command, "instance", "the journal asks for an instance when disconnected");
+    assert!(matches!(a.overlay, Overlay::None));
+}

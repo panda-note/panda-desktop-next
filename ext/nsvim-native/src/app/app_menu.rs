@@ -70,6 +70,7 @@ impl App {
         }
         let mut file = vec![
             item("cmd:new", "New File"),
+            item("cmd:capture", "Quick Capture…"),
             Entry::Separator,
             item("cmd:project", "Open Project…"),
             item("folder", "Open Folder…"),
