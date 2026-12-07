@@ -22,7 +22,10 @@ impl App {
 
     /// The names of the buffers with unsaved edits.
     pub fn dirty_names(&self) -> Vec<String> {
-        self.ed.docs.iter().filter(|d| d.buf.is_dirty()).map(|d| d.buf.name()).collect()
+        self.ed.docs.iter().enumerate()
+            .filter(|(index, doc)| doc.buf.is_dirty() && !self.is_panda_doc(*index) && !self.is_todo_doc(*index))
+            .map(|(_, doc)| doc.buf.name())
+            .collect()
     }
 
     /// The user asked to close the window or to quit the app. With no unsaved edits, the

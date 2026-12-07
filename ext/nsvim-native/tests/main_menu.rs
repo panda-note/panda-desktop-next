@@ -40,18 +40,18 @@ fn the_menu_button_shows_the_menus_in_a_row() {
     assert_eq!(f.ui.screen().count("id:main-menu-bar").unwrap(), 0, "the row shows only after a press");
     f.ui.press("id:main-menu").unwrap();
     f.ui.wait_for("id:main-menu-bar").unwrap();
-    for name in ["NsVim", "File", "Edit", "View", "Go", "Help"] {
+    for name in ["Panda Note", "File", "Edit", "View", "Go", "Help"] {
         f.ui.wait_for(&format!("id:menu-{name}")).unwrap();
     }
     // The names sit side by side, from left to right.
     let x = |sel: &str| f.ui.screen().layout(sel).unwrap().map(|l| l.bounds.origin.x.0 as f64).unwrap();
-    assert!(x("id:menu-NsVim") < x("id:menu-File") && x("id:menu-File") < x("id:menu-Help"), "the menus are in a row");
+    assert!(x("id:menu-Panda Note") < x("id:menu-File") && x("id:menu-File") < x("id:menu-Help"), "the menus are in a row");
 
     // A press opens one menu. While it is open, the pointer over another name opens that one in
     // its place, as a menu bar does. Each menu holds only its own items.
-    f.ui.press("id:menu-NsVim").unwrap();
+    f.ui.press("id:menu-Panda Note").unwrap();
     for (name, want, not) in [
-        ("NsVim", vec!["Check for Updates…", "Settings…", "App Setup…", "Quit"], "New File"),
+        ("Panda Note", vec!["Check for Updates…", "Settings…", "App Setup…", "Quit"], "New File"),
         ("File", vec!["New File", "Open Folder…", "Save", "Open Recent"], "Undo"),
         ("Edit", vec!["Undo", "Find in Project…"], "Save"),
         ("View", vec!["Command Palette…", "File Tree"], "Undo"),
@@ -63,7 +63,7 @@ fn the_menu_button_shows_the_menus_in_a_row() {
             f.ui.wait_for(&item(w)).unwrap_or_else(|e| panic!("{w} in {name}: {e}"));
         }
         assert_eq!(f.ui.screen().count(&item(not)).unwrap(), 0, "{not} is not in {name}");
-        assert_eq!(f.ui.screen().count("id:menu-item-Hide NsVim").unwrap(), 0, "the Mac's window items stay on the Mac");
+        assert_eq!(f.ui.screen().count("id:menu-item-Hide Panda Note").unwrap(), 0, "the Mac's window items stay on the Mac");
     }
 
     // Open Recent opens beside File's items, clear of them.

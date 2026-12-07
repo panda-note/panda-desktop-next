@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use editor::buffer::Pos;
 
 /// The help text. `usage` puts this binary's full path in place of PROGRAM.
-const USAGE: &str = "nsvim: a modal code editor. Read fast. Edit quick.
+const USAGE: &str = "Panda Desktop Next
 
 Usage:
   nvim [PATH[:LINE]]... [+LINE] [--wait] [--new] [--tui]
@@ -131,6 +131,11 @@ fn in_terminal(tui: bool, terminal: bool, no_display: bool, dev: bool) -> bool {
 /// and does not hand it on again.
 pub const DETACHED_ENV: &str = "NSVIM_DETACHED";
 
+/// Whether the shell handed us a Panda Note URL. NSH receives it as a link, not a file.
+pub fn is_panda_url(value: &str) -> bool {
+    value.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("panda-note"))
+}
+
 /// True when this start, from a terminal, should open the window in a process of its own and
 /// give the prompt back at once. `--wait` keeps the terminal until the buffer closes, `nsh run`
 /// and `EDITOR_TIMING` keep their output there, and the handed-on process opens the window.
@@ -141,7 +146,7 @@ pub fn detaches(wait: bool) -> bool {
     detach_from(cfg!(unix), terminal, wait, keep)
 }
 
-/// `detaches` with its inputs given. Windows needs none: `nsvim.exe` is a window program, which
+/// `detaches` with its inputs given. Windows needs none: `panda.exe` is a window program, which
 /// a console does not wait for.
 fn detach_from(unix: bool, terminal: bool, wait: bool, keep: bool) -> bool {
     unix && terminal && !wait && !keep
@@ -157,7 +162,7 @@ pub fn handed_on(cwd: &Path, args: &[std::ffi::OsString]) -> Vec<std::ffi::OsStr
     args.iter()
         .map(|a| {
             let s = a.to_string_lossy();
-            if s.starts_with("--") || s == "-g" || s.starts_with('+') || Path::new(a).is_absolute() {
+            if s.starts_with("--") || s == "-g" || s.starts_with('+') || is_panda_url(&s) || s.starts_with("file://") || Path::new(a).is_absolute() {
                 return a.clone();
             }
             clean(&cwd.join(a)).into_os_string()
@@ -185,7 +190,13 @@ pub fn targets_in(cwd: &Path, args: &[String]) -> (Option<PathBuf>, Vec<(PathBuf
             line = n.parse::<usize>().ok().map(|n| n.saturating_sub(1));
             continue;
         }
-        if a.starts_with("--") || a == "-g" {
+        if a.starts_with("--") || a == "-g" || is_panda_url(a) {
+            continue;
+        }
+        if a.starts_with("file://") {
+            if let Some(path) = reqwest::Url::parse(a).ok().and_then(|url| url.to_file_path().ok()) {
+                paths.push((clean(&path), None));
+            }
             continue;
         }
         let (p, at) = split_line(a.as_str());
@@ -255,8 +266,16 @@ fn project_root(dir: &Path) -> Option<PathBuf> {
 }
 
 fn git_top(dir: &Path) -> Option<PathBuf> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
-    out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let out = crate::services::cmd::command("git").arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
+        return out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = dir;
+        None
+    }
 }
 
 /// `a/./b/../c` → `a/c`, without touching the disk.
@@ -292,6 +311,18 @@ mod tests {
     fn a_trailing_line_number_splits_off() {
         assert_eq!(split_line("src/main.rs:42"), ("src/main.rs".into(), Some(41)));
         assert_eq!(split_line("src/main.rs"), ("src/main.rs".into(), None));
+    }
+
+    #[test]
+    fn desktop_links_stay_links_and_only_file_urls_open_buffers() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a note.md");
+        let url = reqwest::Url::from_file_path(&file).unwrap().to_string();
+        let links = ["Panda-Note://capture".to_string(), url];
+        let handed = handed_on(dir.path(), &links.iter().map(Into::into).collect::<Vec<_>>());
+        assert_eq!(handed, links.iter().map(std::ffi::OsString::from).collect::<Vec<_>>());
+        let (_, files) = targets_in(dir.path(), &links);
+        assert_eq!(files, [(file, None)]);
     }
 
     #[test]

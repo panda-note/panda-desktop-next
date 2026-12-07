@@ -30,6 +30,10 @@ pub fn isolate_home() {
         std::fs::create_dir_all(&home).unwrap();
         // SAFETY: set once, before any test starts the app.
         unsafe {
+            #[cfg(windows)]
+            if std::env::var_os("NSVIM_NEXT_HOME").is_none() {
+                std::env::set_var("NSVIM_NEXT_HOME", base.join("profile"));
+            }
             std::env::set_var("XDG_STATE_HOME", base.join("state"));
             std::env::set_var("XDG_CONFIG_HOME", base.join("config"));
             std::env::set_var("HOME", &home);

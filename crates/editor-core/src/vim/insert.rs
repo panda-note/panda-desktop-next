@@ -365,18 +365,19 @@ pub(crate) fn delete_word_back(ed: &mut Editor) {
         backspace(ed);
         return;
     }
-    let chars: Vec<char> = ed.buf().line(cur.line).chars().collect();
-    let mut i = cur.col.min(chars.len());
-    while i > 0 && (chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+    let classes = super::words::line_classes(&ed.buf().line(cur.line), false);
+    let end = cur.col.min(classes.len());
+    let mut i = end;
+    while i > 0 && classes[i - 1] == 0 {
         i -= 1;
     }
     if i > 0 {
-        let k = super::motion::char_cls(chars[i - 1], false);
-        while i > 0 && super::motion::char_cls(chars[i - 1], false) == k {
+        let k = classes[i - 1];
+        while i > 0 && classes[i - 1] == k {
             i -= 1;
         }
     }
-    remove_back(ed, cur.col.min(chars.len()) - i);
+    remove_back(ed, end - i);
 }
 
 /// Opens a line below or above the cursor's line with its indent, and puts the cursor there.

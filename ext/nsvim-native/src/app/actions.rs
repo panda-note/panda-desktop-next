@@ -22,12 +22,27 @@ impl App {
             actions.iter().any(|a| matches!(a, Action::SaveAll)) && actions.iter().any(|a| matches!(a, Action::QuitAll { force: false }));
         for a in actions {
             match a {
+                Action::Save(_) if self.is_todo_doc(self.ed.active) => {
+                    self.panda_save_selected_todo();
+                    if close_after_save {
+                        self.panda_clear_todo_selection();
+                    }
+                }
+                Action::Save(_) if self.is_panda_doc(self.ed.active) => {
+                    self.panda_sync_from_editor();
+                    self.panda_autosave();
+                    if close_after_save {
+                        self.close_requested(tx);
+                    }
+                }
                 // The classic keymap is for users who do not know Vim: a file with no name asks
                 // where to go, as the menu does, not E32.
                 Action::Save(None) if self.ed.keymap == Keymap::Classic && !close_after_save => self.save_or_ask(tx),
                 Action::Save(path) => self.save_active(path, if close_after_save { AfterSave::Close } else { AfterSave::Nothing }),
                 Action::NewBuffer => self.new_buffer(),
                 Action::Quit { .. } if close_after_save => {}
+                Action::Quit { .. } | Action::CloseBuffer if self.is_todo_doc(self.ed.active) => self.panda_clear_todo_selection(),
+                Action::Quit { .. } if self.is_panda_doc(self.ed.active) => self.close_requested(tx),
                 Action::SaveAll if quit_after_all => self.save_all_and_quit(tx),
                 Action::QuitAll { force: false } if quit_after_all => {}
                 // The classic keymap is for users who do not know Vim: ask in a dialog, not
@@ -105,6 +120,15 @@ impl App {
     }
 
     pub(crate) fn save_doc(&mut self, i: usize, then: AfterSave) -> bool {
+        if self.is_todo_doc(i) {
+            self.panda_save_selected_todo();
+            return false;
+        }
+        if self.is_panda_doc(i) {
+            self.panda_sync_from_editor();
+            self.panda_autosave();
+            return false;
+        }
         self.format_before_save(i, then) || self.write_doc(i, then)
     }
 
@@ -200,7 +224,7 @@ impl App {
 
     pub(crate) fn quit_all(&mut self, force: bool, tx: &mut Tx) {
         if !force {
-            let dirty: Vec<String> = self.ed.docs.iter().filter(|d| d.buf.is_dirty()).map(|d| d.buf.name()).collect();
+            let dirty = self.dirty_names();
             if let Some(first) = dirty.first() {
                 let more = if dirty.len() > 1 { format!(" and {} more", dirty.len() - 1) } else { String::new() };
                 self.ed.error(format!("E37: No write since last change for \"{first}\"{more} (add ! to override)"));
@@ -311,6 +335,7 @@ impl App {
                     return;
                 }
             },
+            "wrap" if self.is_panda_doc(self.ed.active) || self.is_todo_doc(self.ed.active) => self.cfg.editor.note_wrap = on,
             "wrap" => self.cfg.editor.wrap = on,
             "number" | "nu" | "numbers" => {
                 self.cfg.editor.numbers = if !on {
@@ -346,7 +371,7 @@ impl App {
         Some(match k {
             "keymap" | "keys.map" => c.keys.map.clone(),
             "theme" => c.theme.mode.clone(),
-            "wrap" => c.editor.wrap.to_string(),
+            "wrap" => self.soft_wrap().to_string(),
             "number" | "nu" | "numbers" => (c.editor.numbers != "off").to_string(),
             "relativenumber" | "rnu" => matches!(c.editor.numbers.as_str(), "hybrid" | "relative").to_string(),
             "cursorline" | "cul" => c.editor.cursorline.to_string(),
@@ -420,7 +445,6 @@ impl App {
         self.on_settings = true;
         self.overlay = Overlay::None;
         self.ed.mode = self.ed.rest_mode();
-        self.ed.message(":Settings");
     }
 
     /// Hides Settings. Each change is on disk already.

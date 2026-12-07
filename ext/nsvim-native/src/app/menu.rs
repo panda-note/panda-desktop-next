@@ -1,7 +1,6 @@
-//! The context menu on a right-click in the text area (`mouse.right_click`). macOS and
-//! Windows show the system's menu; Linux shows one the app draws, with the same items.
+//! The editor's context menu and its desktop editing actions.
 
-use super::fx::{PointerEvent, PopupItem, PopupMenu, Tx};
+use super::fx::{PastedContent, PointerEvent, PopupItem, PopupMenu, Tx};
 use editor::buffer::Pos;
 use editor::editor::{Action, KeyCode, KeyInput, Keymap, Mode, VisualKind};
 
@@ -9,9 +8,14 @@ use super::{App, Overlay};
 
 /// The menu's items: id, title, and the key hint for each keymap (Neovim, classic).
 pub const ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("undo", "Undo", "u", "Ctrl Z"),
+    ("redo", "Redo", "Ctrl R", "Ctrl Shift Z"),
+    ("-", "", "", ""),
     ("cut", "Cut", "d", "Ctrl X"),
     ("copy", "Copy", "y", "Ctrl C"),
     ("paste", "Paste", "P", "Ctrl V"),
+    ("delete", "Delete selection", "", ""),
+    ("-", "", "", ""),
     ("all", "Select all", "ggVG", "Ctrl A"),
     ("-", "", "", ""),
     ("reveal-in-file-manager", crate::services::reveal::TITLE, "", ""),
@@ -36,7 +40,8 @@ impl App {
     /// A right-click in the text area: move the cursor there unless the click is inside the
     /// selection, then open the menu.
     pub fn context_menu(&mut self, e: PointerEvent, tx: &mut Tx) {
-        if !self.cfg.mouse.enabled || !self.cfg.mouse.right_click || !self.ed.has_doc() || self.on_settings {
+        let workspace_editor = self.is_panda_doc(self.ed.active) || self.is_todo_doc(self.ed.active);
+        if !self.ed.has_doc() || self.on_settings || (!workspace_editor && (!self.cfg.mouse.enabled || !self.cfg.mouse.right_click)) {
             return;
         }
         tx.instant();
@@ -46,7 +51,7 @@ impl App {
                 i >= a && i < b
             });
             if !inside {
-                if self.ed.keymap == Keymap::Vim && self.ed.mode != Mode::Normal {
+                if matches!(self.ed.mode, Mode::Visual(_)) {
                     editor::vim::handle_key(&mut self.ed, KeyInput::plain(KeyCode::Esc));
                 }
                 self.ed.doc_mut().view.anchor = None;
@@ -56,23 +61,30 @@ impl App {
         let has_sel = self.selection_chars().is_some();
         let has_path = self.ed.buf().path.is_some();
         if super::fx::NATIVE_MENU {
-            let vim = self.is_vim();
             let mut menu = PopupMenu::new();
-            for &(id, title, vk, ck) in ITEMS {
+            for &(id, title, _, _) in ITEMS {
                 if id == "-" {
                     menu = menu.separator();
                     continue;
                 }
-                let hint = if vim { vk } else { ck };
-                let title = if hint.is_empty() { title.to_string() } else { format!("{title}    {hint}") };
-                let mut item = PopupItem::new(id, title);
-                if matches!(id, "cut" | "copy") {
+                let mut item = PopupItem::new(id, title.into());
+                if matches!(id, "cut" | "copy" | "delete") {
                     item = item.enabled(has_sel);
+                }
+                if id == "undo" {
+                    item = item.enabled(self.ed.buf().can_undo());
                 }
                 if id == "reveal-in-file-manager" {
                     item = item.enabled(has_path);
                 }
                 menu = menu.item(item);
+            }
+            if self.is_panda_doc(self.ed.active) && self.panda.active.is_some() {
+                menu = menu.separator().item(PopupItem::new("preview-note", "Preview note".into()));
+                if !self.panda.trash {
+                    menu = menu.item(PopupItem::new("add-attachment", "Add attachment…".into()))
+                        .item(PopupItem::new("paste-image", "Paste image".into()));
+                }
             }
             tx.popup_menu(menu, e.window(), |s: &mut App, picked, tx| {
                 if let Some(id) = picked {
@@ -104,13 +116,26 @@ impl App {
     pub fn menu_pick(&mut self, id: &str, tx: &mut Tx) {
         self.overlay = Overlay::None;
         match id {
-            "cut" | "copy" => {
+            "undo" | "redo" if self.is_vim() => {
+                let before = self.ed.buf().version();
+                editor::vim::desktop_undo(&mut self.ed, id == "redo");
+                if self.ed.buf().version() != before {
+                    self.edited();
+                }
+            }
+            "undo" | "redo" => self.run_command(id, tx),
+            "preview-note" => self.panda_queue_ui("preview"),
+            "add-attachment" => self.panda_choose_attachment(tx),
+            "paste-image" if self.panda_source_note() => self.paste_note_clipboard(tx),
+            "cut" | "copy" | "delete" => {
                 let Some((a, b)) = self.selection_chars() else { return };
-                let text = self.ed.buf().slice(a, b);
-                let linewise = self.ed.mode == Mode::Visual(VisualKind::Line);
-                self.ed.regs.set(None, editor::editor::Reg { text: text.clone(), linewise }, id == "copy");
-                tx.copy(text);
-                if id == "cut" {
+                if id != "delete" {
+                    let text = self.ed.buf().slice(a, b);
+                    let linewise = self.ed.mode == Mode::Visual(VisualKind::Line);
+                    self.ed.regs.set(None, editor::editor::Reg { text: text.clone(), linewise }, id == "copy");
+                    tx.copy(text);
+                }
+                if id != "copy" {
                     let doc = self.ed.doc_mut();
                     let at = doc.buf.pos(a);
                     doc.buf.begin(at);
@@ -118,19 +143,12 @@ impl App {
                     doc.buf.commit(at);
                     self.edited();
                 }
-                self.leave_selection(if id == "cut" { Some(a) } else { None });
-            }
-            "paste" => {
-                if let Some((a, b)) = self.selection_chars() {
-                    let doc = self.ed.doc_mut();
-                    let at = doc.buf.pos(a);
-                    doc.buf.begin(at);
-                    doc.buf.remove(a, b);
-                    doc.buf.commit(at);
+                if id != "copy" {
                     self.leave_selection(Some(a));
                 }
-                self.run_actions(vec![Action::Paste { before: true, count: 1 }], tx);
             }
+            "paste" if self.panda_source_note() && !crate::terminal() => self.paste_note_clipboard(tx),
+            "paste" => self.paste_system_text(tx),
             "all" => {
                 let last = self.ed.buf().last_line();
                 let end = Pos::new(last, self.ed.buf().line_len(last));
@@ -165,6 +183,53 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn paste_system_text(&mut self, tx: &mut Tx) {
+        let doc_id = self.ed.doc().id;
+        tx.read_clipboard(move |app: &mut App, content, _| {
+            if app.ed.has_doc() && app.ed.doc().id == doc_id {
+                app.insert_system_text(content.text());
+            }
+        });
+    }
+
+    fn paste_note_clipboard(&mut self, tx: &mut Tx) {
+        let note = self.panda.active.as_ref().map(|note| note.id.clone());
+        let server = self.panda.server_url.clone();
+        tx.read_note_paste(move |app, paste, _| {
+            if !app.panda_source_note() || app.panda.server_url != server
+                || app.panda.active.as_ref().map(|active| &active.id) != note.as_ref()
+            {
+                return;
+            }
+            match paste {
+                PastedContent::Image(url) => app.panda_upload_clipboard_image(url),
+                PastedContent::Text(text) => app.insert_system_text(&text),
+            }
+        });
+    }
+
+    fn insert_system_text(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n");
+        if text.is_empty() { return; }
+        let selection = self.selection_chars();
+        let cursor = self.ed.cursor();
+        let buf = &mut self.ed.doc_mut().buf;
+        buf.commit(cursor);
+        buf.begin(cursor);
+        let at = if let Some((start, end)) = selection {
+            buf.remove(start, end);
+            buf.pos(start)
+        } else {
+            cursor
+        };
+        let end = buf.insert(at, &text);
+        buf.commit(end);
+        self.leave_selection(None);
+        let allow_eol = self.ed.mode == Mode::Insert || self.ed.keymap == Keymap::Classic;
+        self.ed.set_cursor(self.ed.buf().clamp(end, allow_eol));
+        self.edited();
     }
 
     /// The selection as a char range `[a, b)`, for the active keymap and mode.

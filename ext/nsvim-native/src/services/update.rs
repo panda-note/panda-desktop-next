@@ -92,7 +92,7 @@ pub enum Installed {
     /// `install.sh`: `NSVIM_INSTALL_DIR` is `dir` (the folder holding the app bundle on macOS,
     /// the prefix holding `share/nsvim` on Linux).
     Unix { dir: PathBuf },
-    /// `install.ps1`: the folder holding `nsvim.exe`.
+    /// `install.ps1`: the folder holding `panda.exe`.
     Windows { dir: PathBuf },
 }
 
@@ -100,7 +100,7 @@ pub enum Installed {
 pub const MACOS_APP: &str = "PandaDesktopNext.app";
 
 /// How `exe` was installed, when the install script installed it: `PandaDesktopNext.app/Contents/MacOS/nsvim`
-/// on macOS, `<prefix>/share/nsvim/nsvim` on Linux, a folder with `nsvim.exe` and `nsh\` on
+/// on macOS, `<prefix>/share/nsvim/nsvim` on Linux, a folder with `panda.exe` and `nsh\` on
 /// Windows. `None` for anything else (a build, a package manager's copy), which must update the
 /// way it was installed.
 pub fn installed(exe: &Path, os: &str) -> Option<Installed> {
@@ -119,7 +119,8 @@ pub fn installed(exe: &Path, os: &str) -> Option<Installed> {
             let ok = name == "nsvim" && dir.file_name()? == "MacOS" && dir.parent()?.file_name()? == "Contents" && known_bundle;
             ok.then_some(Installed::Unix { dir: app.parent()?.to_path_buf() })
         }
-        "windows" => (name.eq_ignore_ascii_case("nsvim.exe") && dir.join("nsh").join("bundle.nshc").is_file())
+        "windows" => ((name.eq_ignore_ascii_case("panda.exe") || name.eq_ignore_ascii_case("nsvim.exe"))
+            && dir.join("nsh").join("bundle.nshc").is_file())
             .then(|| Installed::Windows { dir: dir.to_path_buf() }),
         _ => {
             let share = dir.parent()?;
@@ -133,6 +134,7 @@ pub fn installed(exe: &Path, os: &str) -> Option<Installed> {
 pub fn relaunch(at: &Installed, exe: &Path, os: &str) -> PathBuf {
     match at {
         Installed::Unix { dir } if os == "macos" => dir.join(MACOS_APP).join("Contents/MacOS/nsvim"),
+        Installed::Windows { dir } => dir.join("panda.exe"),
         _ => exe.to_path_buf(),
     }
 }
@@ -200,14 +202,11 @@ mod run {
 
     /// Asks GitHub with `curl`, which macOS, Linux and Windows 10 and later all have.
     fn fetch() -> Result<String, String> {
-        let mut cmd = Command::new("curl");
-        cmd.args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json", LATEST]).stdin(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
-        let out = cmd.output().map_err(|e| format!("update check: curl: {e}"))?;
+        let out = crate::services::cmd::command("curl")
+            .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json", LATEST])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("update check: curl: {e}"))?;
         if !out.status.success() {
             return Err(format!("update check failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
         }
@@ -239,11 +238,7 @@ mod run {
         let (program, args) = helper(at, std::process::id(), exe);
         let mut cmd = Command::new(program);
         cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000 | 0x0000_0008); // CREATE_NO_WINDOW | DETACHED_PROCESS
-        }
+        crate::services::cmd::no_window_detached(&mut cmd);
         cmd.spawn().map(|_| ()).map_err(|e| format!("update: {e}"))
     }
 }
@@ -315,7 +310,7 @@ mod tests {
         assert_eq!(installed(Path::new("/opt/homebrew/bin/nsvim"), "macos"), None);
 
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("nsvim.exe");
+        let exe = dir.path().join("panda.exe");
         assert_eq!(installed(&exe, "windows"), None);
         std::fs::create_dir_all(dir.path().join("nsh")).unwrap();
         std::fs::write(dir.path().join("nsh").join("bundle.nshc"), b"").unwrap();
@@ -323,11 +318,13 @@ mod tests {
         let dev = dir.path().join("target/release");
         std::fs::create_dir_all(dev.join("nsh")).unwrap();
         std::fs::write(dev.join("nsh/bundle.nshc"), b"").unwrap();
-        assert_eq!(installed(&dev.join("nsvim.exe"), "windows"), None);
+        assert_eq!(installed(&dev.join("panda.exe"), "windows"), None);
     }
 
     #[test]
     fn restarts_from_the_bundle_the_install_script_writes() {
+        let at = Installed::Windows { dir: "apps/panda".into() };
+        assert_eq!(relaunch(&at, Path::new("apps/panda/nsvim.exe"), "windows"), Path::new("apps/panda/panda.exe"));
         let at = Installed::Unix { dir: "/Users/a/Applications".into() };
         let old = Path::new("/Users/a/Applications/nsvim.app/Contents/MacOS/nsvim");
         assert_eq!(relaunch(&at, old, "macos"), PathBuf::from("/Users/a/Applications/PandaDesktopNext.app/Contents/MacOS/nsvim"));

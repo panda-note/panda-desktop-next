@@ -28,16 +28,26 @@ pub enum IconName {
     Diff,
     /// A dot: unsaved changes. Draw it with a wide line to fill it.
     Dot,
+    /// More actions.
+    Ellipsis,
+    /// Preview the note.
+    Eye,
     /// A git branch.
     GitBranch,
     /// Two arrows between two points: changes to review.
     GitCompareArrows,
+    /// A checklist for the tasks workspace.
+    ListTodo,
     /// Three lines: the application menu.
     Menu,
     /// A minus: less.
     Minus,
+    /// A notebook in the Panda notes tree.
+    Notebook,
     /// A plus: more.
     Plus,
+    /// Edit the note.
+    Pencil,
     /// An X: close.
     X,
 }
@@ -56,11 +66,16 @@ impl IconName {
             IconName::CircleDot => "◉",
             IconName::Diff => "±",
             IconName::Dot => "●",
+            IconName::Ellipsis => "…",
+            IconName::Eye => "O",
             IconName::GitBranch => "⎇",
             IconName::GitCompareArrows => "⇄",
+            IconName::ListTodo => "=",
             IconName::Menu => "≡",
             IconName::Minus => "-",
+            IconName::Notebook => "N",
             IconName::Plus => "+",
+            IconName::Pencil => "E",
             IconName::X => "×",
         }
     }
@@ -77,11 +92,16 @@ impl IconName {
             IconName::CircleDot => Lucide::CircleDot,
             IconName::Diff => Lucide::Diff,
             IconName::Dot => Lucide::Dot,
+            IconName::Ellipsis => Lucide::Ellipsis,
+            IconName::Eye => Lucide::Eye,
             IconName::GitBranch => Lucide::GitBranch,
             IconName::GitCompareArrows => Lucide::GitCompareArrows,
+            IconName::ListTodo => Lucide::ListTodo,
             IconName::Menu => Lucide::Menu,
             IconName::Minus => Lucide::Minus,
+            IconName::Notebook => Lucide::Notebook,
             IconName::Plus => Lucide::Plus,
+            IconName::Pencil => Lucide::Pencil,
             IconName::X => Lucide::X,
         }
     }

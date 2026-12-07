@@ -1,30 +1,29 @@
 [package]
 name = "nsvim-native"
-version = "0.2.5"
+version = "0.2.13"
 edition = "2024"
 description = "nsvim's Rust: the app state, the workers and the views that Rust draws, as an nshm."
 license = "MIT"
 keywords = ["nshm"]
 publish = false
+default-run = "panda"
 
-# The program is nsvim. It runs the bundle of App.tsx with this crate's UI set, and it serves
+# The desktop program runs App.tsx with this crate's UI set, and it serves
 # `ctl`, `mcp`, `--wait` and the open in a running editor, which NSH's own runner does not.
 [[bin]]
-name = "nsvim"
+name = "panda"
 path = "src/main.rs"
 
-# The terminal editor as its own console program, for Windows (`nsvim-tui.exe`). On macOS and
-# Linux, `nsvim` in a terminal does the same.
+# Windows ships the terminal editor as a separate console program.
 [[bin]]
-name = "nsvim-tui"
+name = "panda-tui"
 path = "src/tui_main.rs"
 
 [dependencies]
 editor = { package = "editor-core", path = "../../crates/editor-core" }
-# NSH crates come from the NSH nightly commit (rev), the same build as the nightly CLI the workflows install
-# (NSH_VERSION=nightly). A `tag = "nightly"` source would not match the rev the CLI patches its hosts with.
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986" }
-nsh-base = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986" }
+# Keep NSH crates on the same channel as the CLI used to build (`nsh 0.7.2`).
+nsh-core = "0.7.2"
+nsh-base = "0.7.2"
 unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -37,31 +36,35 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 reqwest = { package = "zed-reqwest", version = "0.12.15-zed", git = "https://github.com/zed-industries/reqwest.git", rev = "33bc764aa15ff7b200bf7c93bd96e24878d53e14", default-features = false, features = ["http2", "json", "multipart", "rustls-tls-native-roots", "socks"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service"] }
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # The workers that walk and watch the disk, and the log. The web build has none of them.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ignore = "0.4"
 notify = "8"
 # `nsvim` in a terminal: the same bundle and UI sets, drawn in the terminal.
-nsh-tui-host = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986" }
-nsh-platform-tui = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["js", "run-app", "svg"] }
+nsh-tui-host = "0.7.2"
+nsh-platform-tui = { version = "0.7.2", default-features = false, features = ["js", "run-app", "svg"] }
 
 # The program's runner: it runs App.tsx's bundle with the app's Rust components. `updater`:
 # the window updates itself from GitHub Releases (`nsh.json` `"updater"`, `app::update`).
 [target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["svg", "updater"] }
-nsh-linux-app = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-linux = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
+nsh-linux-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["svg", "updater"] }
-nsh-macos-app = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-macos = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
+nsh-macos-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["svg", "updater"] }
-nsh-windows-app = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-windows = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
+nsh-windows-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
 
 [dev-dependencies]
-nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false }
+nsh-engine = { version = "0.7.2", default-features = false }
 # `bundle`: the tests build App.tsx and run it headless.
-nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "fef6c64013df638ed10380b2545624cb3ca0c986", default-features = false, features = ["bundle"] }
+nsh-testing = { version = "0.7.2", default-features = false, features = ["bundle"] }
 tempfile = "3"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

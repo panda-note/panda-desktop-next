@@ -64,7 +64,7 @@ fn without_window() -> Option<i32> {
             return Some(0);
         }
         Command::Version => {
-            println!("nsvim {}", env!("CARGO_PKG_VERSION"));
+            println!("Panda Desktop Next {}", env!("CARGO_PKG_VERSION"));
             return Some(0);
         }
         Command::Open { wait, new, .. } => (wait, new),
@@ -72,7 +72,7 @@ fn without_window() -> Option<i32> {
     if args::wants_tui() {
         return None;
     }
-    if !new {
+    if !new && !argv.iter().skip(1).any(|arg| args::is_panda_url(arg)) {
         let (root, files) = args::targets();
         if let Some(code) = ipc::client::open_in_running(&root.unwrap_or_else(args::no_project_dir), &files, wait) {
             return Some(code);

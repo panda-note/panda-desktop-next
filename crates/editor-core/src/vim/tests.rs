@@ -137,6 +137,44 @@ fn w_e_b_follow_vim_word_classes() {
 }
 
 #[test]
+fn chinese_word_motions_respect_dictionary_and_word_classes() {
+    let mut e = ed("我们喜欢中文，Rust_2 语言\n学习中文");
+    feed(&mut e, "2w");
+    assert_eq!(cur(&e), (0, 4));
+    feed(&mut e, "e");
+    assert_eq!(cur(&e), (0, 5));
+    feed(&mut e, "ge");
+    assert_eq!(cur(&e), (0, 3));
+    feed(&mut e, "b");
+    assert_eq!(cur(&e), (0, 2));
+    feed(&mut e, "ww");
+    assert_eq!(cur(&e), (0, 6), "Chinese punctuation keeps its own run");
+    feed(&mut e, "we");
+    assert_eq!(cur(&e), (0, 12), "Latin identifiers stay intact");
+    feed(&mut e, "0W");
+    assert_eq!(cur(&e), (0, 14), "uppercase WORD still skips all nonblank text");
+    feed(&mut e, "w");
+    assert_eq!(cur(&e), (1, 0));
+}
+
+#[test]
+fn chinese_word_operators_use_the_same_boundaries() {
+    let mut e = ed("我们喜欢中文");
+    feed(&mut e, "dw");
+    assert_eq!(text(&e), "喜欢中文");
+    feed(&mut e, "ucw你<esc>");
+    assert_eq!(text(&e), "你喜欢中文");
+
+    let mut e = ed("我们喜欢中文");
+    feed(&mut e, "wlyiw");
+    assert_eq!(e.regs.unnamed.text, "喜欢");
+    feed(&mut e, "daw");
+    assert_eq!(text(&e), "我们中文");
+    feed(&mut e, "A<ctrl-w><esc>");
+    assert_eq!(text(&e), "我们");
+}
+
+#[test]
 fn w_stops_on_an_empty_line() {
     let mut e = ed("a\n\nb");
     feed(&mut e, "w");

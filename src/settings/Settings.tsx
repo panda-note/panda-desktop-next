@@ -5,11 +5,13 @@
 // Rust owns the state (`SettingsPage`) and the keys: Esc and Ctrl+W (⌘W on macOS) close it.
 // A press outside a control does nothing.
 
-import { signal, Text, View, Scroll } from "nsh";
+import { effect, signal, Text, View, Scroll } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, type SettingsItem, type SettingsState, SettingsPage, Shell } from "nsvim-native";
 import { act, Check, Chips, Choice, ChoiceGroup, FontSelect, Stepper } from "../controls";
 import { Preview } from "./Preview";
+import { InstanceSettings } from "./Instance";
+import { showInstanceSettings } from "./instance-focus";
 import { Controls, DRAG } from "../title-bar";
 
 /** Wider than this, the page shows the preview. */
@@ -17,11 +19,14 @@ const PREVIEW_FROM = 1100;
 
 const EMPTY: SettingsState = { sections: [], section: "", row: 0, items: [], configPath: "" };
 
+const INSTANCE = "Instance";
+
 /** Settings, over the whole window. */
 export function Settings() {
   const state = signal<SettingsState>(EMPTY);
-  SettingsPage.onChange((s) => state.set(s));
+  effect(() => SettingsPage.onChange((s) => state.set(s)));
   const width = signal(0);
+  const instanceOn = () => showInstanceSettings();
   return (
     // A press outside a control only gives the keys back. It never closes Settings.
     <View
@@ -30,17 +35,30 @@ export function Settings() {
       onPress={() => Shell.focusKeys()}
       onLayout={(e) => width.set(e.bounds.size.width)}
     >
-      <Header state={state} />
+      <Header
+        state={state}
+        onBack={() => {
+          showInstanceSettings.set(false);
+          SettingsPage.close();
+        }}
+      />
       <View class="flex-row flex-1 min-h-0">
-        <Nav state={state} />
-        <Scroll class="flex-1 min-w-0">
-          <View class="px-6 pt-4.5 pb-6">
-            <Each of={state().items} key={(i) => `${i.control ?? "heading"}:${i.key}`}>
-              {(item, index) => <Row item={item} index={index} state={state} />}
-            </Each>
-          </View>
-        </Scroll>
-        <If when={width() > PREVIEW_FROM}>
+        <Nav state={state} instanceOn={instanceOn} />
+        <If when={instanceOn()}>
+          <Scroll class="flex-1 min-w-0">
+            <InstanceSettings />
+          </Scroll>
+        </If>
+        <If when={!instanceOn()}>
+          <Scroll class="flex-1 min-w-0">
+            <View class="px-6 pt-4.5 pb-6">
+              <Each of={state().items} key={(i) => `${i.control ?? "heading"}:${i.key}`}>
+                {(item, index) => <Row item={item} index={index} state={state} />}
+              </Each>
+            </View>
+          </Scroll>
+        </If>
+        <If when={!instanceOn() && width() > PREVIEW_FROM}>
           <Preview />
         </If>
       </View>
@@ -50,7 +68,7 @@ export function Settings() {
 
 /** The back button, the title and a failed write of config.toml. It is the window's title bar:
  * Settings covers the buffer line. */
-function Header(props: { state: () => SettingsState }) {
+function Header(props: { state: () => SettingsState; onBack: () => void }) {
   return (
     <View
       class="flex-row h-9 shrink-0 pl-2 pr-2 gap-3 items-center border-b border-border"
@@ -60,7 +78,7 @@ function Header(props: { state: () => SettingsState }) {
       <Button
         accessibilityLabel="Back"
         testID="settings-back"
-        onPress={act(() => SettingsPage.close())}
+        onPress={act(props.onBack)}
         class="flex-row h-7 pl-1 pr-2 gap-1 items-center rounded-(--radius) hover:bg-surface-raised active:bg-muted"
       >
         <Icon name="chevronLeft" size={16} class="text-muted-foreground" />
@@ -81,28 +99,47 @@ function Header(props: { state: () => SettingsState }) {
   );
 }
 
-/** The sections, as tabs, and the path of config.toml under them. */
-function Nav(props: { state: () => SettingsState }) {
+function NavTab(props: { name: string; on: boolean; testID: string; onPress: () => void }) {
+  return (
+    <Button
+      role="tab"
+      selected={props.on}
+      accessibilityLabel={props.name}
+      testID={props.testID}
+      onPress={act(props.onPress)}
+      class="flex-row h-6.5 items-center"
+      classList={{ "bg-selection": props.on, "bg-muted": !props.on, "hover:bg-surface-raised": !props.on }}
+    >
+      <View class="w-0.75 h-4 mr-3" classList={{ "bg-primary": props.on, "bg-muted": !props.on }} />
+      <Text class="text-sm text-foreground">{props.name}</Text>
+    </Button>
+  );
+}
+
+/** Sidebar: Instance (Panda servers) then Appearance / Editor / Advanced from Rust. */
+function Nav(props: { state: () => SettingsState; instanceOn: () => boolean }) {
   return (
     <View class="w-57.5 shrink-0 bg-muted border-r border-border">
       <View class="flex-1 pt-1.5" role="tablist">
+        <NavTab
+          name={INSTANCE}
+          on={props.instanceOn()}
+          testID="section:instance"
+          onPress={() => showInstanceSettings.set(true)}
+        />
         <Each of={props.state().sections}>
           {(name) => {
-            const on = () => props.state().section === name();
+            const on = () => !props.instanceOn() && props.state().section === name();
             return (
-              <Button
-                role="tab"
-                selected={on()}
-                accessibilityLabel={name()}
+              <NavTab
+                name={name()}
+                on={on()}
                 testID={`section:${name().toLowerCase()}`}
-                onPress={act(() => SettingsPage.showSection(name()))}
-                class="flex-row h-6.5 items-center"
-                // The active section keeps its look under the pointer: only the others take hover.
-                classList={{ "bg-selection": on(), "bg-muted": !on(), "hover:bg-surface-raised": !on() }}
-              >
-                <View class="w-0.75 h-4 mr-3" classList={{ "bg-primary": on(), "bg-muted": !on() }} />
-                <Text class="text-sm text-foreground">{name()}</Text>
-              </Button>
+                onPress={() => {
+                  showInstanceSettings.set(false);
+                  SettingsPage.showSection(name());
+                }}
+              />
             );
           }}
         </Each>

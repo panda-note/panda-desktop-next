@@ -3,8 +3,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
-use std::process::Command;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Sender, channel};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -57,7 +55,7 @@ pub fn start(root: PathBuf, out: Out) -> Sender<Job> {
 #[cfg(not(target_arch = "wasm32"))]
 /// `None` when `rg` isn't installed.
 fn ripgrep(root: &Path, pattern: &str) -> Option<(Vec<Hit>, Option<String>)> {
-    let out = Command::new("rg")
+    let out = super::cmd::command("rg")
         .current_dir(root)
         .args([
             "--vimgrep",

@@ -10,6 +10,8 @@ name = "editor"
 
 [dependencies]
 ropey = "1.6"
+jieba-rs = "0.10.3"
+unicode-script = "0.5"
 serde = { version = "1", features = ["derive"] }
 # Code structure for text objects and motions, and syntax colours (src/syntax).
 tree-sitter = "0.25"

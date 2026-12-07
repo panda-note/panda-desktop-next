@@ -9,7 +9,7 @@ use editor::syntax::highlight::Kind;
 use nsh_core::prelude::*;
 
 use crate::app::fx::{Mods, Phase, PointerEvent};
-use crate::model::{After, Caret, Frame, Level, Row, RowKey, Seg, Shape, Sign};
+use crate::model::{self, After, Caret, Frame, Level, Row, RowKey, SIGN_COLS, Seg, Shape, Sign};
 use crate::store::{Grid, Session};
 use crate::ui::style::{CodeFont, code_token, color};
 use crate::ui::{popups, review_view};
@@ -45,13 +45,16 @@ pub fn text_area(s: Session, keys: ElementRef, doc: Option<u64>, shown: Memo<boo
     let pointer = s.view(|a| if a.text_takes_presses() { Cursor::Text } else { Cursor::Default });
     let size = signal((0.0_f32, 0.0_f32));
     // The grid and the frame of a pane that is not live: its own size, its own document.
-    let numbers_off = s.view(|a| a.cfg.editor.numbers == "off");
-    let lines = s.view(move |a| doc.and_then(|id| a.ed.docs.iter().find(|d| d.id == id)).map_or(1, |d| d.buf.line_count()));
+    let pane_gutter = s.view(move |a| {
+        let Some(id) = doc else { return crate::geometry::gutter_cols(a) };
+        let lines = a.ed.docs.iter().find(|d| d.id == id).map_or(1, |d| d.buf.line_count());
+        model::gutter_width(lines, &a.cfg.editor.numbers)
+    });
     let own_grid = computed(move || {
         let (width, height) = size.get();
         let cw = cell_w.get();
         let cell_h = s.font.with(|f| f.row_h);
-        let gutter = if numbers_off.get() { 2 } else { 2 + lines.get().to_string().len().max(3) + 3 };
+        let gutter = pane_gutter.get();
         let rows = ((height / cell_h).floor() as usize).max(1);
         let cols = ((width / cw).floor() as usize).saturating_sub(gutter).max(10);
         Grid { cell_w: cw, cell_h, rows, cols }
@@ -83,10 +86,11 @@ pub fn text_area(s: Session, keys: ElementRef, doc: Option<u64>, shown: Memo<boo
             }
         });
     };
-    // A new font changes the cells, and a pane that becomes live fits the editor to its size.
+    // Fit the grid when the pane, font or gutter changes.
     effect(move || {
         let w = cell_w.get();
         let (width, height) = size.get();
+        pane_gutter.get();
         if width > 0.0 && live.get() {
             untracked(|| {
                 s.resize(width, height, w);
@@ -286,7 +290,7 @@ fn line(g: Grid, font: &CodeFont, gutter: usize, row: Row, number: Memo<SharedSt
     let Row::Line { current, segs, cursorline, sign, full, tint, after, carets, .. } = row else {
         return view().into_element();
     };
-    let digits = gutter.saturating_sub(5);
+    let digits = model::gutter_digits(gutter);
     let number_token = if current { "foreground" } else { "text-faint" };
     let mut code = code_text(font, "");
     for seg in segs {
@@ -300,7 +304,7 @@ fn line(g: Grid, font: &CodeFont, gutter: usize, row: Row, number: Memo<SharedSt
     let mut gut = view().flex_row().w(px(gutter as f32 * g.cell_w)).flex_shrink_0().cursor(Cursor::Default).child(
         view()
             .flex_row()
-            .w(px(2.0 * g.cell_w))
+            .w(px(SIGN_COLS as f32 * g.cell_w))
             .justify_center()
             .child(code_text(font, sign.map_or("", Sign::glyph)).text_color(move || color(sign.map_or("text-faint", sign_token)))),
     );

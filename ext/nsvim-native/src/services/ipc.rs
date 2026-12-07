@@ -86,7 +86,7 @@ fn serve(stream: UnixStream, out: Out) {
 /// The shell that runs `:!` commands and filters: `sh -c`, or `cmd /C` on Windows.
 fn shell(cmd: &str) -> Command {
     let (sh, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
-    let mut c = Command::new(sh);
+    let mut c = super::cmd::command(sh);
     c.arg(flag).arg(cmd);
     c
 }

@@ -21,6 +21,7 @@ mod system;
 mod tags;
 mod textobj;
 mod visual;
+mod words;
 
 #[cfg(test)]
 mod audit_tests;
@@ -239,6 +240,15 @@ pub fn handle_key(ed: &mut Editor, key: KeyInput) -> Vec<Action> {
 pub fn type_text(ed: &mut Editor, text: &str) {
     if ed.has_doc() && ed.mode == Mode::Insert {
         insert::insert_text(ed, text);
+    }
+}
+
+/// Applies the desktop undo shortcut while preserving an active Insert session.
+pub fn desktop_undo(ed: &mut Editor, redo: bool) {
+    if ed.has_doc() {
+        let key = KeyInput { shift: redo, ..KeyInput::ch('z') };
+        system::shortcut(ed, key, &mut Vec::new());
+        settle(ed);
     }
 }
 

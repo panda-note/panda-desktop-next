@@ -92,14 +92,24 @@ To give options, download the script and run it:
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/panda-note/panda-desktop-next/main/scripts/install.ps1 -OutFile "$env:TEMP\panda-desktop-install.ps1"
-& "$env:TEMP\nsvim-install.ps1" -Version 0.4.0 -InstallDir "$env:LOCALAPPDATA\Programs\nsvim"
+& "$env:TEMP\panda-desktop-install.ps1" -Version 0.2.6 -InstallDir "$env:LOCALAPPDATA\Programs\Panda Desktop Next"
 ```
 
+To install from a local Windows release, keep the ZIP and its `.sha256` file together:
+
+```powershell
+./install.ps1 -ArchivePath ./nsvim-0.2.6-x86_64-pc-windows-msvc.zip
+```
+
+The Windows setup program registers `panda-note://capture` for the current user. The
+PowerShell installation registers it on the first app launch. Use the link to open Quick
+Capture from another app. While Panda Note is running, Ctrl+Shift+Space opens Quick Capture.
+
 `NSVIM_VERSION` and `NSVIM_INSTALL_DIR` set the same defaults. The default folder is
-`%LOCALAPPDATA%\Programs\nsvim`. The installer replaces the folder as one unit and adds a Start
-menu shortcut. It adds the folder to the user `PATH`, so a new terminal runs `nsvim`. Give
-`-NoModifyPath`, or set `NSVIM_NO_MODIFY_PATH=1`, to leave `PATH` alone. The program is
-`nsvim.exe` in that folder.
+`%LOCALAPPDATA%\Programs\Panda Desktop Next`. The PowerShell installer adds a Start menu
+shortcut and the program folder to the user `PATH`. Give `-NoModifyPath`, or set
+`NSVIM_NO_MODIFY_PATH=1`, to leave `PATH` alone. Run `panda.exe` for the desktop app or
+`panda-tui.exe` for the terminal editor.
 
 To upgrade, close NsVim and run the installer again. If the PowerShell policy stops scripts,
 download the Windows ZIP from the release page and extract it.
@@ -138,8 +148,11 @@ its name. The aliases name that folder, so they break after `mise upgrade`. Use 
 
 ## Build from source
 
-You need Rust, the [NSH CLI](https://nsh.dev/docs/installation) 0.7, and on Linux the GTK 4
-development packages (`libgtk-4-dev` on Debian and Ubuntu).
+You need Rust, the [NSH CLI](https://nsh.dev/docs/installation) **0.7.x** (same minor as the
+`nsh-*` crates in `ext/nsvim-native`; currently **0.7.2**), and on Linux the GTK 4 development
+packages (`libgtk-4-dev` on Debian and Ubuntu). Prefer `nsh run` for day-to-day development: it
+rebuilds the TSX bundle and starts the window. Use `nsh build` when you need a durable
+`nsvim` + `nsh/` layout under `CARGO_TARGET_DIR`.
 
 ```sh
 git clone https://github.com/panda-note/panda-desktop-next && cd panda-desktop-next
@@ -149,8 +162,13 @@ target/release/nsvim .
 ```
 
 `cargo build` makes the program `target/release/nsvim`. `nsh build` compiles the interface
-(`App.tsx`) to `nsh/bundle.nshc` next to it. `cargo install` alone does not make a program that
-runs, because it installs only the executable.
+(`App.tsx`) to `nsh/bundle.nshc` next to it. The bundle path must sit beside the executable:
+with `CARGO_TARGET_DIR=D:\panda-next-debug`, that is `D:\panda-next-debug\debug\nsh` (not
+`D:\panda-next-debug\nsh`). `cargo install` alone does not make a program that runs, because it
+installs only the executable.
+
+On Windows, `scripts/dev-build.ps1` sets `CARGO_TARGET_DIR` (default `D:\panda-next-debug`) and
+runs `nsh build -o $CARGO_TARGET_DIR\debug\nsh` with a 0.7.2 CLI when present.
 
 On macOS, the program reads the interface from `Resources/nsh` two folders up, as in an app
 bundle. Write it with `nsh build --release -o target/Resources/nsh`.
@@ -165,7 +183,7 @@ Each release has these archives and one `SHA256SUMS` file:
 | `nsvim-VERSION-aarch64-unknown-linux-gnu.tar.gz` | the same, for ARM64 |
 | `nsvim-VERSION-aarch64-apple-darwin.tar.gz` | `PandaDesktopNext.app` (the interface is in `Contents/Resources/nsh/`), `LICENSE`, `README.md` |
 | `nsvim-VERSION-x86_64-apple-darwin.tar.gz` | the same, for Intel |
-| `nsvim-VERSION-x86_64-pc-windows-msvc.zip` | `nsvim.exe`, `nsh\`, `LICENSE`, `README.md` |
+| `nsvim-VERSION-x86_64-pc-windows-msvc.zip` | `panda.exe`, `panda-tui.exe`, `nsh\`, `LICENSE`, `README.md` |
 
 To install by hand, download the archive for your system, check its SHA-256 against
 `SHA256SUMS`, and extract it. Keep `nsh/` next to the program.

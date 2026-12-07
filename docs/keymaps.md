@@ -9,6 +9,21 @@ and `d` together. `⇧` is Shift. `Enter`, `Esc`, `Tab`, `Backspace`, `Delete`, 
 `PageUp`, `PageDown` and the arrows are those keys. `{N}` is a count that you type first, and
 `{c}` is any char.
 
+## Panda windows
+
+| Keys (Windows) | Does |
+| --- | --- |
+| `Ctrl+Shift+O` | Pop out the active note. Press it in the floating editor to return the note to the main window. |
+| `Ctrl+Shift+T` | Toggle Always on top in Quick Capture or the floating editor. |
+| `Ctrl+Shift+Space` | Open Quick Capture. |
+| `Ctrl+Enter` | Save a Quick Capture. |
+
+On macOS, use Command for the first two shortcuts.
+
+The floating editor's leader menu has three commands: `SPC o` returns the note to the
+main window, `SPC w` saves it, and `SPC u t` toggles Always on top. The menu closes
+when its window loses focus.
+
 ## Neovim keymap
 
 Space is the leader by default. To use backslash, as in stock Neovim, set `keys.leader` to

@@ -2,12 +2,14 @@
 
 use nsh_core::KeyCapture;
 use nsh_core::desktop::{QuitMode, WindowFrame};
-use nsh_core::element::desktop::{current_window, on_app_quit, on_quit_request, set_quit_mode};
+use nsh_core::element::desktop::{WindowRef, current_window, on_app_quit, on_quit_request, set_quit_mode};
 use nsh_core::geometry::Points;
 use nsh_core::prelude::*;
 
 use crate::store::Session;
 use crate::{app, keys, opacity, ui, window_attributes};
+
+pub(super) const FLOATING_EDITOR_ID: &str = "floating-note-editor";
 
 /// The props of [`Workspace`].
 #[derive(Clone, PartialEq, Props)]
@@ -23,6 +25,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
     let pending = crate::take_launch();
     let real = pending.is_none();
     let s = Session::new(make_app(pending.as_ref()));
+    ui::native_menu::register_menu_font();
     if let Some(f) = pending.and_then(|p| p.on_session) {
         f(s);
     }
@@ -33,6 +36,16 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
     let light = s.view(|a| ui::palette(a, false));
     let dark_palette = s.view(|a| ui::palette(a, true));
     let alpha = s.view(|a| opacity(&a.cfg));
+    let theme_mode = s.view(|a| crate::theme::Source::parse(&ui::theme_config(a).mode));
+    effect(move || {
+        use crate::theme::Source;
+        use nsh_core::platform::Appearance;
+        nsh_core::element::set_color_scheme(match theme_mode.get() {
+            Source::Light => Appearance::Light,
+            Source::Dark => Appearance::Dark,
+            Source::System => Appearance::System,
+        });
+    });
     effect(move || {
         let mut p = if dark() { dark_palette.get() } else { light.get() };
         // Below full opacity, the background lets the desktop and its blur show through.
@@ -64,7 +77,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
     });
     #[cfg(not(target_arch = "wasm32"))]
     let focus_win = win.clone();
-    s.attach(win);
+    s.attach(win.clone());
     s.start();
     crate::ui::popups::host_events(s);
     if !crate::terminal() {
@@ -104,14 +117,57 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
         let was = signal(true);
         effect(move || {
             let focused = win.state().is_some_and(|w| w.focused);
-            if focused && !was.get_untracked() && !s.read(|a| a.key_focus) {
+            let was_focused = was.get_untracked();
+            if was_focused && !focused {
+                s.update(|a, _| a.editor_window_focus(false, false));
+            }
+            if focused && !was_focused && !s.read(|a| a.key_focus) {
                 keys.focus();
             }
             was.set(focused);
         });
     }
 
+    editor_surface(s, keys, props.children, win, false)
+}
+
+/// A second window for the active Panda note. It has its own focus and IME input,
+/// while edits still go through the main workspace's buffer and autosave.
+#[component]
+pub fn FloatingEditor(props: WorkspaceProps) -> impl IntoElement {
+    let (s, _) = super::current();
+    let keys = element_ref();
+    let win = current_window();
+    super::FLOATING.with(|floating| *floating.borrow_mut() = Some((keys, false)));
+    {
+        let win = win.clone();
+        effect(move || {
+            let focused = win.state().is_some_and(|state| state.focused);
+            let changed = super::FLOATING.with(|floating| {
+                let mut floating = floating.borrow_mut();
+                let changed = focused != floating.is_some_and(|(_, was)| was);
+                *floating = Some((keys, focused));
+                changed
+            });
+            if changed {
+                s.update(|a, _| a.editor_window_focus(true, focused));
+            }
+            if changed && focused {
+                keys.focus();
+            }
+        });
+    }
+    cleanup(move || {
+        super::FLOATING.with(|floating| *floating.borrow_mut() = None);
+        s.update(|a, _| a.editor_window_focus(true, false));
+        s.menus.dismiss_floating(s);
+    });
+    editor_surface(s, keys, props.children, win, true)
+}
+
+fn editor_surface(s: Session, keys: ElementRef, children: Prop<Children>, win: WindowRef, floating: bool) -> impl IntoElement {
     // The root paints the background once: a translucent one painted twice would be darker.
+    let alpha = s.view(|a| opacity(&a.cfg));
     let root_bg = move || {
         if alpha.get() < 1.0 { ui::style::swatch(crate::color::Color::TRANSPARENT) } else { ui::style::color("background") }
     };
@@ -133,7 +189,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
             });
         })
         .focusable(true)
-        .capture_keys(move || if sink_focused.get() { KeyCapture::None } else { KeyCapture::All })
+        .capture_keys(move || if sink_focused.get() || s.menus.is_open() { KeyCapture::None } else { KeyCapture::All })
         .on_focus(move || s.update(|a, _| a.key_focus = true))
         .on_blur(move || s.update(|a, _| a.key_focus = false))
         .on_key_down(move |e: &KeyEvent| {
@@ -150,8 +206,9 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
                 s.key(k);
             }
         })
-        .child(props.children)
-        .child(text_sink(s, keys, sink_focused, root_at))
+        .child(children)
+        .child(text_sink(s, keys, sink_focused, root_at, win, floating))
+        .child(ui::native_menu::context_menus(s, root_at, floating))
 }
 
 /// The hidden input that takes the keyboard where text is typed (Insert mode, the classic
@@ -159,7 +216,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
 /// type text are captured and go to the editor as before; nothing is captured while an input
 /// method composes, whose keys (Backspace, Enter, the arrows) are its own. It sits at the
 /// cursor, one row tall, so the input method's candidates show by the cursor. Not in a terminal.
-fn text_sink(s: Session, keys: ElementRef, focused: Signal<bool>, root_at: Signal<(f32, f32)>) -> AnyElement {
+fn text_sink(s: Session, keys: ElementRef, focused: Signal<bool>, root_at: Signal<(f32, f32)>, win: WindowRef, floating: bool) -> AnyElement {
     use editor::editor::{KeyCode, KeyInput};
     use std::{cell::RefCell, rc::Rc};
 
@@ -196,7 +253,8 @@ fn text_sink(s: Session, keys: ElementRef, focused: Signal<bool>, root_at: Signa
     {
         effect(move || {
             let (typing, editor) = (typing.get(), editor.get());
-            if typing && editor && !focused.get() {
+            let window_focused = win.state().map_or(!floating, |state| state.focused);
+            if window_focused && typing && editor && !focused.get() {
                 sink.focus();
             } else if !typing && focused.get() {
                 keys.focus();

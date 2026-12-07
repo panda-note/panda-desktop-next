@@ -132,7 +132,7 @@ check "$name" '[ "$status" -eq 0 ]' &&
   check "$name" '[ "$("$root/home/.local/bin/nsvim")" = "nsvim $version" ]' &&
   check "$name" 'grep -q "Add $root/home/.local/bin to PATH" "$root/out"' &&
   check "$name" 'grep -q "run: $dest/share/nsvim/nsvim \." "$root/out" && grep -q "make nvim, vim and vi open nsvim" "$root/out"' &&
-  check "$name" 'grep -qxF "Exec=\"$dest/share/nsvim/nsvim\" %F" "$dest/share/applications/nsvim.desktop"' &&
+  check "$name" 'grep -qxF "Exec=\"$dest/share/nsvim/nsvim\" %U" "$dest/share/applications/nsvim.desktop"' &&
   check "$name" '[ -f "$dest/share/icons/hicolor/scalable/apps/nsvim.svg" ]' &&
   check "$name" '[ -z "$(ls -A "$dest/share" | grep nsvim-install || true)" ]' &&
   check "$name" '[ -z "$(ls -A "$root/tmp")" ]' &&
@@ -275,7 +275,7 @@ if command -v python3 >/dev/null; then
   run_install --dir "$dest"
   check "$name" '[ "$status" -eq 0 ] && [ "$("$dest/share/nsvim/nsvim")" = packaged ]' &&
     check "$name" '[ -f "$dest/share/nsvim/nsh/bundle.nshc" ] && [ -f "$dest/share/nsvim/nsh/bundle.js" ] && [ ! -e "$dest/share/nsvim/nsh/bundle.js.map" ]' &&
-    check "$name" 'grep -q "\"name\":\"Panda Desktop Next\"" "$dest/share/nsvim/nsh/app.json"' &&
+    check "$name" 'grep -q "\"name\":\"Panda Note\"" "$dest/share/nsvim/nsh/app.json"' &&
     check "$name" 'grep -q "\"id\":\"org.panda-note.desktop-next\"" "$dest/share/nsvim/nsh/app.json"' &&
     check "$name" 'grep -qx "StartupWMClass=org.panda-note.desktop-next" "$dest/share/applications/nsvim.desktop"' &&
     check "$name" 'grep -qx "Icon=nsvim" "$dest/share/applications/nsvim.desktop"' && ok "$name"

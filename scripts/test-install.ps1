@@ -82,7 +82,7 @@ try {
     $env:PROCESSOR_ARCHITEW6432 = $null
     $payload = Join-Path $testRoot 'payload'
     New-Item -ItemType Directory -Path (Join-Path $payload 'nsh') | Out-Null
-    Set-Content -LiteralPath (Join-Path $payload 'nsvim.exe') -Value 'fixture executable v1'
+    Set-Content -LiteralPath (Join-Path $payload 'panda.exe') -Value 'fixture executable v1'
     Set-Content -LiteralPath (Join-Path $payload 'nsh\bundle.nshc') -Value 'fixture bytecode'
     Set-Content -LiteralPath (Join-Path $payload 'nsh\app.json') -Value '{"id":"dev.nsvim.app"}'
     Set-Content -LiteralPath (Join-Path $payload 'LICENSE') -Value 'fixture license'
@@ -90,7 +90,7 @@ try {
     $archive = Join-Path $testRoot $asset
     Write-Release
     $destination = Join-Path $testRoot 'install with spaces\nsvim'
-    $exe = Join-Path $destination 'nsvim.exe'
+    $exe = Join-Path $destination 'panda.exe'
 
     & $installer -InstallDir $destination
     Assert-True ($installerTestState.LatestCalls -eq 1) 'latest release lookup'
@@ -103,14 +103,23 @@ try {
     Assert-True (@(Get-UserPathEntries | Where-Object { $_ -eq $destination }).Count -eq 1) 'install folder on the user PATH'
     Write-Host 'PASS latest release installation and shortcut'
 
-    Set-Content -LiteralPath $exe -Value 'old executable'
+    Move-Item -LiteralPath $exe -Destination (Join-Path $destination 'nsvim.exe')
     Set-Content -LiteralPath (Join-Path $destination 'nsh\old.nshc') -Value 'stale file'
     & $installer -Version v0.4.0 -InstallDir $destination
     Assert-True ($installerTestState.LatestCalls -eq 1) 'explicit version avoids latest lookup'
     Assert-True ((Get-Content $exe) -eq 'fixture executable v1') 'upgrade replaces executable'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $destination 'nsvim.exe'))) 'upgrade removes the old executable name'
+    Assert-True ($installerTestState.ShortcutSaved.TargetPath -eq $exe) 'upgrade retargets the shortcut to panda.exe'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $destination 'nsh\old.nshc'))) 'upgrade removes stale files'
     Assert-True (@(Get-UserPathEntries | Where-Object { $_ -eq $destination }).Count -eq 1) 'upgrade adds the folder to PATH once'
     Write-Host 'PASS explicit version upgrade'
+
+    $downloads = $installerTestState.DownloadCalls
+    $offline = Join-Path $testRoot 'offline install'
+    & $installer -ArchivePath $archive -InstallDir $offline -NoModifyPath
+    Assert-True ($installerTestState.DownloadCalls -eq $downloads) 'offline installation does not download'
+    Assert-True ((Get-Content (Join-Path $offline 'panda.exe')) -eq 'fixture executable v1') 'offline executable installed'
+    Write-Host 'PASS local archive installation'
 
     $env:NSVIM_VERSION = '0.4.0'
     $env:NSVIM_INSTALL_DIR = Join-Path $testRoot 'from environment'
@@ -118,7 +127,7 @@ try {
     & $installer
     Assert-True ((Get-UserPathEntries) -notcontains $env:NSVIM_INSTALL_DIR) 'NSVIM_NO_MODIFY_PATH leaves PATH alone'
     Remove-Item Env:\NSVIM_NO_MODIFY_PATH
-    Assert-True (Test-Path -LiteralPath (Join-Path $env:NSVIM_INSTALL_DIR 'nsvim.exe')) 'NSVIM_INSTALL_DIR selects the folder'
+    Assert-True (Test-Path -LiteralPath (Join-Path $env:NSVIM_INSTALL_DIR 'panda.exe')) 'NSVIM_INSTALL_DIR selects the folder'
     Assert-True ($installerTestState.LatestCalls -eq 1) 'NSVIM_VERSION avoids latest lookup'
     Remove-Item Env:\NSVIM_VERSION, Env:\NSVIM_INSTALL_DIR
     Write-Host 'PASS environment overrides'

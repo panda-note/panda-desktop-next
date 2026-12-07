@@ -167,7 +167,8 @@ fn the_menu_needs_a_selection_to_cut_and_copy() {
     assert_eq!(kind(&a), OverlayKind::Menu);
     let m = menu(&a);
     assert_eq!((m.x, m.y, m.sel), (10.0, 20.0, 2));
-    assert_eq!(m.items.iter().filter(|i| i.separator).count(), 3);
+    assert!(m.items.iter().any(|item| item.separator));
+    assert!(m.items.windows(2).all(|pair| !pair[0].separator || !pair[1].separator));
     let item = |id: &str| m.items.iter().find(|i| i.id == id).unwrap().clone();
     assert!(!item("cut").enabled && !item("copy").enabled);
     assert!(item("paste").enabled);

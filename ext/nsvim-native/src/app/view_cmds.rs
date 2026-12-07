@@ -80,21 +80,12 @@ impl App {
             }
         };
         if font == old && ui == self.cfg.ui.size {
-            let edge = if z == Zoom::Out {
-                "smallest"
-            } else if z == Zoom::In {
-                "largest"
-            } else {
-                "default"
-            };
-            self.ed.message(format!("font.size = {font:.1}, the {edge} size"));
             return;
         }
         self.cfg.font.size = font;
         self.cfg.ui.size = ui;
         self.config_changed();
         self.write_config();
-        self.ed.message(format!("font.size = {font:.1}"));
     }
 
     /// Opens the file of the last closed tab again, with the cursor where it was. A file that

@@ -1,8 +1,11 @@
 //! Panda Desktop's server-backed notes workspace.
 
+use std::thread;
+
 use nsh_core::prelude::*;
 
 use crate::app::App;
+use crate::app::panda::instances::{Instance, InstanceRequest};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaNotebook {
@@ -26,6 +29,22 @@ pub struct PandaMemo {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PandaSearchHit {
+    pub id: String,
+    pub title: String,
+    pub notebook_id: String,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PandaGlobalSearch {
+    pub query: String,
+    pub results: Vec<PandaSearchHit>,
+    pub loading: bool,
+    pub local_only: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaTodo {
     pub id: String,
     pub title: String,
@@ -39,9 +58,15 @@ pub struct PandaTodo {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaViewState {
     pub confirm_permanent_delete: bool,
+    pub journal_folder: String,
+    pub show_menus: bool,
     pub server_url: String,
-    pub server_profiles: Vec<String>,
+    pub server_profiles: Vec<Instance>,
+    pub instance_busy: bool,
+    pub instance_status: String,
     pub connected: bool,
+    pub cached_workspace: bool,
+    pub captures_waiting: f64,
     pub loading: bool,
     pub status: String,
     pub notebooks: Vec<PandaNotebook>,
@@ -54,6 +79,9 @@ pub struct PandaViewState {
     pub active_todo_due_date: String,
     pub active_todo_priority: String,
     pub active_todo_linked_memo_id: String,
+    pub todo_editor_doc_id: f64,
+    pub todo_dirty: bool,
+    pub todo_saving: bool,
     pub selected_notebook: String,
     pub tags: Vec<String>,
     pub selected_tag: String,
@@ -61,7 +89,11 @@ pub struct PandaViewState {
     pub archived_only: bool,
     pub trash: bool,
     pub search: String,
+    pub global_search: PandaGlobalSearch,
     pub showing_todos: bool,
+    pub todo_composer_seq: f64,
+    pub ui_command: String,
+    pub ui_command_seq: f64,
     pub has_active_memo: bool,
     pub active_memo_id: String,
     pub active_notebook_id: String,
@@ -69,16 +101,26 @@ pub struct PandaViewState {
     pub active_tags: String,
     pub markdown: String,
     pub saving: bool,
+    /// The current note's automatic save state.
+    pub save_status: String,
     pub conflict: bool,
+    /// Vim buffer id for Source edit (`TextArea doc={…}`); 0 when unbound.
+    pub editor_doc_id: f64,
 }
 
 fn view(a: &App) -> PandaViewState {
     let p = &a.panda;
     PandaViewState {
         confirm_permanent_delete: p.confirm_permanent_delete,
+        journal_folder: p.journal_folder.clone(),
+        show_menus: a.cfg.ui.show_menus,
         server_url: p.server_url.clone(),
         server_profiles: p.server_profiles.clone(),
+        instance_busy: p.instance_busy,
+        instance_status: p.instance_status.clone(),
         connected: p.connected,
+        cached_workspace: p.has_cached_workspace(),
+        captures_waiting: p.captures_waiting as f64,
         loading: p.loading,
         status: p.status.clone(),
         notebooks: p
@@ -101,7 +143,11 @@ fn view(a: &App) -> PandaViewState {
             .filter(|m| !p.archived_only || m.is_archived)
             .map(|m| PandaMemo {
                 id: m.id.clone(),
-                title: m.display_title().to_string(),
+                title: if p.active.as_ref().is_some_and(|note| note.id == m.id) && !p.draft_title.trim().is_empty() {
+                    p.draft_title.clone()
+                } else {
+                    m.display_title().to_string()
+                },
                 excerpt: m.excerpt.clone(),
                 updated_at: m.updated_at.clone(),
                 is_pinned: m.is_pinned,
@@ -126,18 +172,35 @@ fn view(a: &App) -> PandaViewState {
             .collect(),
         todo_filter: p.todo_filter.clone(),
         active_todo_id: p.selected_todo.clone().unwrap_or_default(),
-        active_todo_title: p.todo_title_draft.clone(),
-        active_todo_note: p.todo_note_draft.clone(),
-        active_todo_due_date: p.todo_due_date_draft.clone(),
-        active_todo_priority: p.todo_priority_draft.clone(),
-        active_todo_linked_memo_id: p.todo_linked_memo_draft.clone().unwrap_or_default(),
+        active_todo_title: p.todo_draft.title.clone(),
+        active_todo_note: p.todo_draft.note.clone(),
+        active_todo_due_date: p.todo_draft.due_date.clone(),
+        active_todo_priority: p.todo_draft.priority.clone(),
+        active_todo_linked_memo_id: p.todo_draft.linked_memo_id.clone().unwrap_or_default(),
+        todo_editor_doc_id: p.todo_editor_doc_id.unwrap_or_default() as f64,
+        todo_dirty: a.panda_todo_dirty(),
+        todo_saving: p.todo_saving.is_some(),
         selected_notebook: p.selected_notebook.clone().unwrap_or_default(),
         selected_tag: p.selected_tag.clone().unwrap_or_default(),
         pinned_only: p.pinned_only,
         archived_only: p.archived_only,
         trash: p.trash,
         search: p.search.clone(),
+        global_search: PandaGlobalSearch {
+            query: p.global_search.query.clone(),
+            results: p.global_search.results.iter().map(|memo| PandaSearchHit {
+                id: memo.id.clone(),
+                title: memo.display_title().to_owned(),
+                notebook_id: memo.notebook_id.clone(),
+                excerpt: memo.excerpt.clone(),
+            }).collect(),
+            loading: p.global_search.loading,
+            local_only: p.global_search.local_only,
+        },
         showing_todos: p.showing_todos,
+        todo_composer_seq: p.todo_composer_seq as f64,
+        ui_command: p.ui_command.clone(),
+        ui_command_seq: p.ui_command_seq as f64,
         has_active_memo: p.active.is_some(),
         active_memo_id: p.active.as_ref().map(|memo| memo.id.clone()).unwrap_or_default(),
         active_notebook_id: p.active.as_ref().map(|memo| memo.notebook_id.clone()).unwrap_or_default(),
@@ -145,7 +208,21 @@ fn view(a: &App) -> PandaViewState {
         active_tags: p.active.as_ref().map(|memo| memo.tags.join(", ")).unwrap_or_default(),
         markdown: p.draft_markdown.clone(),
         saving: p.saving,
+        save_status: if !a.panda_has_unsaved_note() {
+            "Saved"
+        } else if p.conflict {
+            "Sync conflict"
+        } else if p.saving {
+            "Syncing…"
+        } else if a.panda_has_local_draft() {
+            "Saved on this device"
+        } else if p.save_error.is_some() {
+            "Save failed"
+        } else {
+            "Saving…"
+        }.into(),
         conflict: p.conflict,
+        editor_doc_id: p.editor_doc_id.map(|id| id as f64).unwrap_or(0.0),
     }
 }
 
@@ -165,9 +242,53 @@ impl Panda {
         crate::bridge::update(move |a, _| a.panda_connect(server_url, token));
     }
 
+    /// Connect to an instance using an explicit credential or its saved token.
+    pub fn connect_instance(previous_url: String, name: String, url: String, token: String, username: String, password: String) {
+        crate::bridge::update(move |a, _| a.panda_connect_instance(InstanceRequest { previous_url, name, url, token, username, password }));
+    }
+
+    pub fn rename_instance(url: String, name: String) {
+        crate::bridge::update(move |a, _| a.panda_rename_instance(url, name));
+    }
+
+    pub fn remove_instance(url: String) {
+        crate::bridge::update(move |a, _| a.panda_remove_instance(url));
+    }
+
+    pub fn disconnect_instance() {
+        crate::bridge::update(|a, _| a.panda_disconnect_instance());
+    }
+
+    /// Check whether the credential store has an API token for this instance.
+    pub async fn has_saved_token(server_url: String) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (done, value) = tokio::sync::oneshot::channel();
+            thread::spawn(move || {
+                let _ = done.send(crate::app::panda::has_saved_api_token(&server_url));
+            });
+            value.await.unwrap_or(false)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = server_url;
+            false
+        }
+    }
+
     /// Save the preference that asks before permanently deleting a note.
     pub fn set_confirm_permanent_delete(enabled: bool) {
         crate::bridge::update(move |a, _| a.panda_set_confirm_permanent_delete(enabled));
+    }
+
+    /// Save the notebook path that contains the year and month folders.
+    pub fn set_journal_folder(path: String) {
+        crate::bridge::update(move |a, _| a.panda_set_journal_folder(path));
+    }
+
+    /// Open or create the note for the local date.
+    pub fn open_today() {
+        crate::bridge::update(|a, _| a.panda_open_today());
     }
 
     /// Select a notebook, or all notes when the id is empty.
@@ -183,6 +304,10 @@ impl Panda {
     /// Create a notebook with the given name.
     pub fn create_notebook(name: String, parent_id: String) {
         crate::bridge::update(move |a, _| a.panda_create_notebook(name, parent_id));
+    }
+
+    pub fn prompt_notebook() {
+        crate::bridge::update(|app, tx| app.panda_prompt_notebook(String::new(), false, tx));
     }
 
     /// Rename a notebook.
@@ -245,14 +370,14 @@ impl Panda {
         crate::bridge::update(move |a, _| a.panda_move_memo(notebook_id));
     }
 
-    /// Upload an attachment and insert its link in the active note.
-    pub fn upload_attachment(path: String) {
-        crate::bridge::update(move |a, _| a.panda_upload_attachment(path));
+    /// Show the desktop context menu for a Panda workspace row.
+    pub fn context_menu(target: String, id: String, x: f64, y: f64) {
+        crate::bridge::update(move |app, tx| app.panda_context_menu(&target, id, (x as f32, y as f32), tx));
     }
 
-    /// Upload an image data URL from the system clipboard and insert its Markdown link.
-    pub fn upload_clipboard_image(data_url: String) {
-        crate::bridge::update(move |a, _| a.panda_upload_clipboard_image(data_url));
+    /// Shows the shared context menu for a rendered note.
+    pub fn preview_menu(memo_id: String, selection: String, x: f64, y: f64) {
+        crate::bridge::update(move |app, tx| app.panda_preview_menu(memo_id, selection, (x as f32, y as f32), tx));
     }
 
     /// Open a note for editing.
@@ -266,13 +391,20 @@ impl Panda {
     }
 
     /// Save a short note directly to the selected or default notebook.
-    pub fn quick_capture(title: String, markdown: String) {
-        crate::bridge::update(move |a, _| a.panda_quick_capture(title, markdown));
+    pub async fn quick_capture(markdown: String) -> Option<String> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        crate::bridge::update(move |a, _| a.panda_quick_capture(markdown, reply));
+        result.await.unwrap_or_else(|_| Some("Quick capture could not be saved".into()))
     }
 
     /// Search notes by text.
     pub fn search(query: String) {
         crate::bridge::update(move |a, _| a.panda_search(query));
+    }
+
+    /// Search note titles and bodies across the current Panda instance.
+    pub fn search_global(query: String) {
+        crate::bridge::update(move |a, _| a.panda_search_global(query));
     }
 
     /// Pin or unpin a note.
@@ -288,6 +420,34 @@ impl Panda {
     /// Show or hide the task workspace.
     pub fn show_todos(show: bool) {
         crate::bridge::update(move |a, _| a.panda_show_todos(show));
+    }
+
+    /// Open the Todo workspace and focus its new-task field.
+    pub fn compose_todo() {
+        crate::bridge::update(|a, _| a.panda_compose_todo());
+    }
+
+    /// Search link targets across the current instance without changing the note list.
+    pub async fn find_linked_notes(server: String, query: String) -> Option<Vec<PandaSearchHit>> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        crate::bridge::send(move |session| {
+            if !session.read(|app| app.panda.connected && app.panda.server_url == server) {
+                let _ = reply.send(None);
+                return;
+            }
+            thread::spawn(move || {
+                let matches = App::panda_find_linked_notes(&server, &query).map(|notes| {
+                    notes.into_iter().map(|memo| PandaSearchHit {
+                        title: memo.display_title().to_owned(),
+                        id: memo.id,
+                        notebook_id: memo.notebook_id,
+                        excerpt: memo.excerpt,
+                    }).collect()
+                });
+                let _ = reply.send(matches);
+            });
+        });
+        result.await.ok().flatten()
     }
 
     /// Filter tasks by server-supported status.
@@ -312,27 +472,29 @@ impl Panda {
 
     /// Change the selected task title draft.
     pub fn edit_todo_title(value: String) {
-        crate::bridge::update(move |a, _| a.panda_edit_todo_title(value));
-    }
-
-    /// Change the selected task note draft.
-    pub fn edit_todo_note(value: String) {
-        crate::bridge::update(move |a, _| a.panda_edit_todo_note(value));
+        crate::bridge::update(move |a, _| a.panda.todo_draft.title = value);
     }
 
     /// Change the selected task due date draft.
     pub fn edit_todo_due_date(value: String) {
-        crate::bridge::update(move |a, _| a.panda_edit_todo_due_date(value));
+        crate::bridge::update(move |a, _| a.panda.todo_draft.due_date = value);
     }
 
     /// Change the selected task priority draft.
     pub fn edit_todo_priority(value: String) {
-        crate::bridge::update(move |a, _| a.panda_edit_todo_priority(value));
+        crate::bridge::update(move |a, _| a.panda.todo_draft.priority = value);
     }
 
     /// Change the selected task's linked note.
-    pub fn edit_todo_linked_memo(value: String) {
-        crate::bridge::update(move |a, _| a.panda_edit_todo_linked_memo(value));
+    pub fn edit_todo_linked_memo(server: String, todo: String, value: String) {
+        crate::bridge::update(move |a, _| {
+            if a.panda.server_url == server
+                && a.panda.selected_todo.as_deref() == Some(todo.as_str())
+                && a.panda.todo_filter != "trash"
+            {
+                a.panda.todo_draft.linked_memo_id = (!value.is_empty()).then_some(value);
+            }
+        });
     }
 
     /// Save task title, note, due date, and priority.
@@ -358,5 +520,43 @@ impl Panda {
     /// Update the active note's title.
     pub fn edit_title(title: String) {
         crate::bridge::update(move |a, _| a.panda_set_title(title));
+    }
+
+    /// Change the floating note's title only while it still refers to the open note.
+    pub fn edit_floating_title(server_url: String, memo_id: String, title: String) {
+        crate::bridge::update(move |a, _| {
+            if a.panda.server_url == server_url && a.panda.active.as_ref().is_some_and(|memo| memo.id == memo_id) {
+                a.panda_set_title(title);
+            }
+        });
+    }
+
+    /// Bind (or refresh) the vim buffer used for Source-mode memo editing.
+    pub fn bind_editor() {
+        crate::bridge::update(|a, _| a.panda_bind_editor_doc());
+    }
+
+    /// Load a private image from the local cache or the selected Panda instance.
+    pub async fn fetch_image(server: String, url: String) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (done, wait) = tokio::sync::oneshot::channel();
+            crate::bridge::send(move |session| {
+                if !session.read(|app| app.panda.server_url == server) {
+                    let _ = done.send(String::new());
+                    return;
+                }
+                thread::spawn(move || {
+                    let data = crate::app::App::panda_fetch_image_data_url(&server, &url);
+                    let _ = done.send(data);
+                });
+            });
+            wait.await.unwrap_or_default()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (server, url);
+            String::new()
+        }
     }
 }

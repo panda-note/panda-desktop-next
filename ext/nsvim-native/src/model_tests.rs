@@ -35,6 +35,18 @@ fn rows_past_the_end_are_tildes() {
 }
 
 #[test]
+fn the_line_number_gutter_fits_the_documents_digit_count() {
+    for (lines, digits) in [(0, 1), (1, 1), (9, 1), (10, 2), (99, 2), (100, 3), (999, 3), (1000, 4)] {
+        let text = "x\n".repeat(lines);
+        let ed = editor_with(&text, "note.md");
+        let f = frame(&ed, 1);
+        assert_eq!(gutter_digits(f.gutter), digits, "{lines} lines");
+        assert_eq!(f.gutter, gutter_width(lines, "relative"));
+        assert_eq!(gutter_width(lines, "off"), SIGN_COLS);
+    }
+}
+
+#[test]
 fn code_gets_kinds_and_the_status_names_the_language() {
     let f = frame(&editor_with("fn main() {}\n", "src/main.rs"), 2);
     let Row::Line { segs, .. } = &f.rows[0] else { panic!() };

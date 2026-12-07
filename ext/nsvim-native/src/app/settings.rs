@@ -11,22 +11,20 @@ use super::App;
 use crate::config::Config;
 use crate::theme::{self, Omarchy};
 
+/// Notes-first settings IA (aligned with panda-desktop): Appearance → Editor → Advanced.
+/// Instance / servers live in the TSX nav pane beside these sections.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
     Appearance,
-    Font,
     Editor,
-    Formatting,
-    Keys,
+    Advanced,
 }
 
 pub const SECTIONS: &[(Section, &str)] = &[
     (Section::Appearance, "Appearance"),
-    (Section::Font, "Font"),
     (Section::Editor, "Editor"),
-    (Section::Formatting, "Formatting"),
-    (Section::Keys, "Keys & mouse"),
+    (Section::Advanced, "Advanced"),
 ];
 
 /// The fonts Settings offers. Any installed monospace font works in config.toml.
@@ -102,7 +100,11 @@ pub fn items(section: Section, cfg: &Config, omarchy: Option<&Omarchy>, system_d
             // On Omarchy, System uses the desktop theme, so its dark and light themes do not apply.
             let os_themes = mode == "system" && omarchy.is_none();
             if mode == "dark" || os_themes {
-                let desc = if mode == "system" { "Used when the OS is dark" } else { "Used in dark mode" };
+                let desc = if mode == "system" {
+                    "Used when the OS is dark"
+                } else {
+                    "Color theme for dark mode (Panda Note themes first)"
+                };
                 out.push(Item::Row {
                     key: "theme.dark",
                     desc: desc.into(),
@@ -110,7 +112,11 @@ pub fn items(section: Section, cfg: &Config, omarchy: Option<&Omarchy>, system_d
                 });
             }
             if mode == "light" || os_themes {
-                let desc = if mode == "system" { "Used when the OS is light" } else { "Used in light mode" };
+                let desc = if mode == "system" {
+                    "Used when the OS is light"
+                } else {
+                    "Color theme for light mode (Panda Bamboo and friends)"
+                };
                 out.push(Item::Row {
                     key: "theme.light",
                     desc: desc.into(),
@@ -127,51 +133,26 @@ pub fn items(section: Section, cfg: &Config, omarchy: Option<&Omarchy>, system_d
                     )),
                 }
             }
-            out.push(Item::Head("Window"));
-            out.push(step(
-                "window.opacity",
-                "Below 100% lets a compositor blur show through (next launch)",
-                format!("{}%", cfg.window.opacity),
-            ));
-        }
-        Section::Font => {
-            out.push(Item::Head("Editor font"));
-            out.push(Item::Row {
-                key: "font.family",
-                desc: "Any installed monospace font works".into(),
-                ctl: Ctl::Font { opts: FONTS.iter().map(|s| s.to_string()).collect(), cur: cfg.font.family.clone() },
-            });
-            out.push(step("font.size", "Points", format!("{} pt", fmt_num(cfg.font.size))));
-            out.push(step("font.line_height", "Multiple of the font size", format!("{:.2}", cfg.font.line_height)));
-            out.push(step(
-                "font.letter_spacing",
-                "Pixels between characters",
-                format!("{}{} px", if cfg.font.letter_spacing > 0.0 { "+" } else { "" }, fmt_num(cfg.font.letter_spacing)),
-            ));
-            out.push(seg(
-                "font.weight",
-                "Regular reads lighter on light themes",
-                &cfg.font.weight.to_string(),
-                &[("400", "Regular"), ("500", "Medium"), ("700", "Bold")],
-            ));
-            out.push(tog("font.ligatures", "Joins -> != => into single glyphs", cfg.font.ligatures));
-            out.push(Item::Head("Interface"));
-            out.push(seg(
-                "ui.font",
-                "Tree, tabs and status line",
-                &cfg.ui.font,
-                &[("editor", "Same as editor"), ("system", "System sans")],
-            ));
-            out.push(step("ui.size", "Interface text size", format!("{} pt", fmt_num(cfg.ui.size))));
         }
         Section::Editor => {
+            out.push(Item::Head("Editing"));
+            out.push(seg(
+                "keys.map",
+                "Neovim is modal Vim editing. Classic is VS Code–like keys.",
+                &cfg.keys.map,
+                &[("neovim", "Vim"), ("classic", "Classic")],
+            ));
+            out.push(seg("keys.leader", "Vim keymap only", &cfg.keys.leader, &[("space", "Space"), ("backslash", "\\")]));
+            out.push(tog("keys.auto_close", "Typing ( also types )", cfg.keys.auto_close));
             out.push(Item::Head("Display"));
             out.push(seg(
                 "editor.numbers",
-                "Hybrid shows the cursor line as absolute",
+                "Show line numbers in the editor gutter",
                 &cfg.editor.numbers,
                 &[("hybrid", "Hybrid"), ("relative", "Relative"), ("absolute", "Absolute"), ("off", "Off")],
             ));
+            out.push(tog("editor.note_wrap", "Wrap long lines in notes", cfg.editor.note_wrap));
+            out.push(tog("editor.cursorline", "Highlight the line the cursor is on", cfg.editor.cursorline));
             out.push(seg(
                 "editor.cursor",
                 "Insert mode always uses a bar",
@@ -179,16 +160,21 @@ pub fn items(section: Section, cfg: &Config, omarchy: Option<&Omarchy>, system_d
                 &[("block", "Block"), ("bar", "Bar"), ("underline", "Underline")],
             ));
             out.push(tog("editor.cursor_blink", "Blink the cursor while the editor has the keys", cfg.editor.cursor_blink));
-            out.push(tog("editor.cursorline", "Highlight the line the cursor is on", cfg.editor.cursorline));
+            out.push(Item::Head("Font"));
+            out.push(Item::Row {
+                key: "font.family",
+                desc: "Any installed monospace font works".into(),
+                ctl: Ctl::Font { opts: FONTS.iter().map(|s| s.to_string()).collect(), cur: cfg.font.family.clone() },
+            });
+            out.push(step("font.size", "Points", format!("{} pt", fmt_num(cfg.font.size))));
+            out.push(step("font.line_height", "Multiple of the font size", format!("{:.2}", cfg.font.line_height)));
             out.push(seg(
-                "editor.ruler",
-                "A thin guide at this column",
-                &cfg.editor.ruler.to_string(),
-                &[("0", "Off"), ("80", "80"), ("100", "100"), ("120", "120")],
+                "font.weight",
+                "Regular reads lighter on light themes",
+                &cfg.font.weight.to_string(),
+                &[("400", "Regular"), ("500", "Medium"), ("700", "Bold")],
             ));
-            out.push(tog("editor.whitespace", "Show leading spaces as dots", cfg.editor.whitespace));
-            out.push(tog("editor.wrap", "Soft-wrap long lines", cfg.editor.wrap));
-            out.push(step("editor.scrolloff", "Lines kept visible above and below the cursor", cfg.editor.scrolloff.to_string()));
+            out.push(tog("font.ligatures", "Joins -> != => into single glyphs", cfg.font.ligatures));
             out.push(Item::Head("Indentation"));
             out.push(seg(
                 "indent.width",
@@ -198,22 +184,43 @@ pub fn items(section: Section, cfg: &Config, omarchy: Option<&Omarchy>, system_d
             ));
             out.push(tog("indent.spaces", "Insert spaces when Tab is pressed", cfg.indent.spaces));
         }
-        Section::Formatting => {
+        Section::Advanced => {
             out.push(Item::Head("On save"));
             out.push(tog("format.trim_whitespace", "Remove trailing spaces", cfg.format.trim_whitespace));
             out.push(tog("format.final_newline", "End every file with a newline", cfg.format.final_newline));
-            out.push(tog("format.on_save", "Format with the language server", cfg.format.on_save));
             out.push(seg("format.line_endings", "Line endings for new files", &cfg.format.line_endings, &[("lf", "LF"), ("crlf", "CRLF")]));
-        }
-        Section::Keys => {
-            out.push(Item::Head("Keys"));
-            out.push(seg("keys.map", "Change any time with :set keymap", &cfg.keys.map, &[("neovim", "Neovim"), ("classic", "Classic")]));
-            out.push(seg("keys.leader", "Neovim keymap only", &cfg.keys.leader, &[("space", "Space"), ("backslash", "\\")]));
-            out.push(tog("keys.auto_close", "Typing ( also types )", cfg.keys.auto_close));
+            out.push(Item::Head("Code editor"));
+            out.push(tog("format.on_save", "Format with the language server before save", cfg.format.on_save));
+            out.push(seg(
+                "editor.ruler",
+                "A thin guide at this column",
+                &cfg.editor.ruler.to_string(),
+                &[("0", "Off"), ("80", "80"), ("100", "100"), ("120", "120")],
+            ));
+            out.push(tog("editor.whitespace", "Show leading spaces as dots", cfg.editor.whitespace));
+            out.push(step("editor.scrolloff", "Lines kept visible above and below the cursor", cfg.editor.scrolloff.to_string()));
+            out.push(step(
+                "font.letter_spacing",
+                "Pixels between characters",
+                format!("{}{} px", if cfg.font.letter_spacing > 0.0 { "+" } else { "" }, fmt_num(cfg.font.letter_spacing)),
+            ));
+            out.push(seg(
+                "ui.font",
+                "Tree, tabs and status line",
+                &cfg.ui.font,
+                &[("editor", "Same as editor"), ("system", "System sans")],
+            ));
+            out.push(step("ui.size", "Interface text size", format!("{} pt", fmt_num(cfg.ui.size))));
             out.push(Item::Head("Mouse"));
             out.push(tog("mouse.enabled", "Click, drag to select, resize the file tree", cfg.mouse.enabled));
             out.push(tog("mouse.scroll", "The wheel scrolls", cfg.mouse.scroll));
             out.push(tog("mouse.right_click", "Right-click opens a context menu", cfg.mouse.right_click));
+            out.push(Item::Head("Window"));
+            out.push(step(
+                "window.opacity",
+                "Below 100% lets a compositor blur show through (next launch)",
+                format!("{}%", cfg.window.opacity),
+            ));
             out.push(Item::Head("Agents"));
             out.push(tog("ipc.enabled", "Serve the ctl and mcp commands for agents and scripts (next launch)", cfg.ipc.enabled));
             out.push(tog("ipc.allow_edits", "Agents may edit buffers and run commands. Proposals work either way.", cfg.ipc.allow_edits));
@@ -268,6 +275,7 @@ pub fn toggle(cfg: &mut Config, key: &str) {
         "editor.cursorline" => cfg.editor.cursorline ^= true,
         "editor.whitespace" => cfg.editor.whitespace ^= true,
         "editor.wrap" => cfg.editor.wrap ^= true,
+        "editor.note_wrap" => cfg.editor.note_wrap ^= true,
         "indent.spaces" => cfg.indent.spaces ^= true,
         "format.trim_whitespace" => cfg.format.trim_whitespace ^= true,
         "format.final_newline" => cfg.format.final_newline ^= true,
@@ -282,16 +290,6 @@ pub fn toggle(cfg: &mut Config, key: &str) {
     }
 }
 
-/// The TOML line Settings echoes on the command line after a change.
-fn echo(cfg: &Config, key: &str) -> String {
-    let doc: toml::Table = toml::from_str(&cfg.to_toml()).unwrap_or_default();
-    let mut parts = key.split('.');
-    let (Some(a), b) = (parts.next(), parts.next()) else { return String::new() };
-    let b = if a == "theme" && b.is_none() { Some("mode") } else { b };
-    let v = b.and_then(|b| doc.get(a)?.get(b)).map(|v| v.to_string()).unwrap_or_default();
-    format!("{a}.{} = {v}", b.unwrap_or(""))
-}
-
 impl App {
     /// Shows `section` in Settings, from its first row. The pointer's way to pick a section.
     pub fn settings_section(&mut self, section: Section) {
@@ -304,29 +302,28 @@ impl App {
     /// Picks `value` for a segmented, font or theme row, from the pointer.
     pub fn settings_pick(&mut self, key: &str, value: &str) {
         pick(&mut self.cfg, key, value);
-        self.settings_changed(key);
+        self.settings_changed();
     }
 
     /// Turns a switch row on or off, from the pointer.
     pub fn settings_toggle(&mut self, key: &str) {
         toggle(&mut self.cfg, key);
-        self.settings_changed(key);
+        self.settings_changed();
     }
 
     /// Steps a number row down (`-1`) or up (`1`), from the pointer.
     pub fn settings_step(&mut self, key: &str, dir: f32) {
         step_by(&mut self.cfg, key, dir);
-        self.settings_changed(key);
+        self.settings_changed();
     }
 
     /// The io worker wrote config.toml, or failed to. Settings shows a failure in its header.
-    /// In Settings, the message line keeps the echo of the change.
+    /// A successful background save leaves the message line alone.
     pub fn config_written(&mut self, result: Result<(), String>, tx: &mut Tx) {
         match result {
             Ok(()) => {
-                match self.settings.as_mut() {
-                    Some(st) => st.error = None,
-                    None => self.ed.message(format!("\"{}\" written", super::tilde(&crate::config::config_path()))),
+                if let Some(st) = self.settings.as_mut() {
+                    st.error = None;
                 }
                 self.saved_one(tx);
             }
@@ -341,11 +338,9 @@ impl App {
     }
 
     /// Applies a change made in Settings (by key or pointer), and writes config.toml.
-    pub fn settings_changed(&mut self, key: &str) {
-        let line = echo(&self.cfg, key);
+    fn settings_changed(&mut self) {
         self.config_changed();
         self.write_config();
-        self.ed.message(line);
     }
 
     pub fn settings_key(&mut self, k: KeyInput, tx: &mut Tx) {
@@ -388,7 +383,7 @@ impl App {
             KeyCode::Tab if k.shift => set_section(self, sec_i + SECTIONS.len() - 1),
             KeyCode::Tab | KeyCode::Char('J') => set_section(self, sec_i + 1),
             KeyCode::Char('K') => set_section(self, sec_i + SECTIONS.len() - 1),
-            KeyCode::Char(c @ '1'..='5') => set_section(self, c as usize - '1' as usize),
+            KeyCode::Char(c @ '1'..='3') => set_section(self, c as usize - '1' as usize),
             KeyCode::Char('h') | KeyCode::Left | KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => {
                 let dir: i32 = if matches!(k.code, KeyCode::Char('h') | KeyCode::Left) { -1 } else { 1 };
                 let Some(i) = controls.get(cur) else { return };
@@ -401,7 +396,7 @@ impl App {
                     Ctl::Font { opts, cur } | Ctl::Themes { opts, cur } => cycle(&mut self.cfg, key, opts.clone(), cur, dir),
                     _ => {}
                 }
-                self.settings_changed(key);
+                self.settings_changed();
             }
             _ => {
                 let _ = row_key;
@@ -438,15 +433,12 @@ mod tests {
     }
 
     #[test]
-    fn steps_clamp_and_echo_the_toml_line() {
+    fn font_steps_stop_at_the_upper_limit() {
         let mut cfg = Config::default();
         for _ in 0..40 {
             step_by(&mut cfg, "font.size", 1.0);
         }
         assert_eq!(cfg.font.size, 24.0);
-        assert_eq!(echo(&cfg, "font.size"), "font.size = 24.0");
-        pick(&mut cfg, "theme", "system");
-        assert_eq!(echo(&cfg, "theme"), "theme.mode = \"system\"");
     }
 
     #[test]

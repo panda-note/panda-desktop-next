@@ -1,7 +1,7 @@
-# Panda Desktop Next
+# Panda Note
 
-A native Panda Server notes workspace based on [NsVim](https://github.com/huacnlee/nsvim).
-The repository keeps the upstream editor core and adds a Panda Server client workspace.
+A native Panda Server notes client on NSH (packaging id `org.panda-note.desktop-next`).
+It embeds an editor core and opens notes by default — an independent app, not an NsVim fork brand.
 
 ## Current workspace
 

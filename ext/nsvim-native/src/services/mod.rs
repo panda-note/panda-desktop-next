@@ -2,6 +2,8 @@
 //! git, ripgrep and watching the disk. Each worker sends [`Event`]s back on one channel and
 //! wakes the window; `App::poll` drains them before the next frame.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cmd;
 pub mod editorconfig;
 pub mod git;
 pub mod grep;

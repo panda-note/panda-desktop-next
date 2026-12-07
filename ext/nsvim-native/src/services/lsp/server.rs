@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::Sender;
 
 use serde_json::{Value, json};
@@ -33,7 +33,7 @@ pub struct Server {
 impl Server {
     /// Starts `cmd` in `root` and sends `initialize`. `None` when the binary isn't installed.
     pub fn start(index: usize, name: &'static str, cmd: &[&str], root: &Path, out: Sender<FromServer>) -> Option<Server> {
-        let mut child = Command::new(cmd[0])
+        let mut child = crate::services::cmd::command(cmd[0])
             .args(&cmd[1..])
             .current_dir(root)
             .stdin(Stdio::piped())

@@ -32,6 +32,11 @@ pub enum PointerButton {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Clip(pub String);
 
+pub enum PastedContent {
+    Text(String),
+    Image(String),
+}
+
 impl Clip {
     pub fn text(&self) -> &str {
         &self.0
@@ -44,16 +49,21 @@ pub struct PopupItem {
     pub id: String,
     pub title: String,
     pub enabled: bool,
+    pub children: Option<PopupMenu>,
 }
 
 impl PopupItem {
     pub fn new(id: &str, title: String) -> PopupItem {
-        PopupItem { id: id.to_string(), title, enabled: true }
+        PopupItem { id: id.to_string(), title, enabled: true, children: None }
     }
 
     pub fn enabled(mut self, on: bool) -> PopupItem {
         self.enabled = on;
         self
+    }
+
+    pub fn submenu(title: String, children: PopupMenu) -> PopupItem {
+        Self { children: Some(children), ..Self::new("", title) }
     }
 }
 
@@ -114,6 +124,7 @@ pub enum Effect {
     SetTitle(String),
     Copy(String),
     ReadClipboard(Then<Clip>),
+    ReadNotePaste(Then<PastedContent>),
     /// A native menu at a point of the window. The callback gets the picked item's id.
     PopupMenu {
         menu: PopupMenu,
@@ -131,6 +142,9 @@ pub enum Effect {
     /// Show the system's folder dialog, starting in this folder. The callback gets the folder
     /// picked, None when cancelled, or why the dialog could not show.
     ChooseFolder(std::path::PathBuf, Then<Result<Option<std::path::PathBuf>, String>>),
+    /// Pick one file to attach to a note.
+    ChooseAttachment(Then<Result<Option<std::path::PathBuf>, String>>),
+    /// Pick one file to attach to a note.
     /// Show the system's save dialog, starting in this folder. The callback gets the path
     /// chosen, None when cancelled, or why the dialog could not show.
     ChooseSavePath(std::path::PathBuf, Then<Result<Option<std::path::PathBuf>, String>>),
@@ -195,6 +209,10 @@ impl Tx {
         self.effects.push(Effect::ReadClipboard(Box::new(then)));
     }
 
+    pub fn read_note_paste(&mut self, then: impl FnOnce(&mut App, PastedContent, &mut Tx) + 'static) {
+        self.effects.push(Effect::ReadNotePaste(Box::new(then)));
+    }
+
     pub fn popup_menu(&mut self, menu: PopupMenu, at: (f32, f32), then: impl FnOnce(&mut App, Option<&str>, &mut Tx) + 'static) {
         let then: Then<Option<String>> = Box::new(move |app, picked: Option<String>, tx| then(app, picked.as_deref(), tx));
         self.effects.push(Effect::PopupMenu { menu, x: at.0, y: at.1, then });
@@ -223,6 +241,11 @@ impl Tx {
     ) {
         self.effects.push(Effect::ChooseSavePath(start, Box::new(then)));
     }
+
+    pub fn choose_attachment(&mut self, then: impl FnOnce(&mut App, Result<Option<std::path::PathBuf>, String>, &mut Tx) + 'static) {
+        self.effects.push(Effect::ChooseAttachment(Box::new(then)));
+    }
+
 
     pub fn confirm(&mut self, dialog: Confirm, then: impl FnOnce(&mut App, Result<Option<String>, String>, &mut Tx) + 'static) {
         self.effects.push(Effect::Confirm(dialog, Box::new(then)));

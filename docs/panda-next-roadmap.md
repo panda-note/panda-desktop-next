@@ -1,6 +1,6 @@
-# Panda Desktop Next roadmap
+# Panda Note (NSH) roadmap
 
-Build a Panda Desktop client on top of the NsVim native app and keep its editor core available.
+Build an independent Panda Note desktop client on NSH and keep an optional editor mode available.
 Use Panda Server's HTTP API as the source of truth. Run network and disk work off the UI thread.
 
 ## Notes workspace
@@ -52,5 +52,6 @@ Use Panda Server's HTTP API as the source of truth. Run network and disk work of
 - [x] Replace the upstream NsVim artwork and rebrand platform installer labels and release assets.
 - [x] Point in-app release checks and update archives at the Panda Desktop Next GitHub repo.
 - [x] Add Panda sync API fixture and state-merge coverage.
-- [ ] Add a headless Panda app workflow test after the NSH runner can pass children into `Workspace` reliably.
+- [ ] Add a full headless Panda app workflow test after the NSH runner can pass children into `Workspace` reliably. (`ext/nsvim-native/tests/panda_smoke.rs` covers SmokePanda `createRichEditor` compile + connect-chrome text when Headless starts; Windows PrintWindow verified "Panda Note" / Connect UI after the string-plugin panic fix.)
+- [x] Single notes title bar (DRAG + OS controls); brand as Panda Note; label server profiles as instances.
 - [x] Keep the existing Linux/macOS/Windows CI compile checks for each desktop target.

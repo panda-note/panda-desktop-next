@@ -1,5 +1,5 @@
 //! Settings and the first-launch setup, headless: each test drives the real view with presses
-//! and keys and reads what shows, the app's echo on the command line and the written config.
+//! and keys and reads what shows and the written config.
 
 mod common;
 
@@ -279,24 +279,25 @@ fn enter_on_the_last_step_opens_the_editor() -> Result<(), String> {
 #[test]
 fn settings_opens_with_each_section() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    assert!(app.screen().selected("id:section:appearance")?);
-    assert!(app.screen().matches("id:row:theme")?);
+    app.wait_for("id:journal-folder")?;
+    assert!(app.screen().selected("id:section:general")?);
+    assert!(!app.screen().matches("id:section:advanced")?);
+    app.press("id:settings-advanced-toggle")?;
     for (section, row) in [
-        ("font", "font.family"),
-        ("editor", "editor.numbers"),
-        ("formatting", "format.trim_whitespace"),
-        ("keys & mouse", "keys.map"),
-        ("appearance", "window.opacity"),
+        ("instance", "settings-instance"),
+        ("editor", "row:keys.map"),
+        ("advanced", "row:format.trim_whitespace"),
+        ("appearance", "row:theme"),
     ] {
         app.press(&format!("id:section:{section}"))?;
-        app.wait_for(&format!("id:row:{row}"))?;
+        app.wait_for(&format!("id:{row}"))?;
         assert!(app.screen().selected(&format!("id:section:{section}"))?, "{section}");
     }
-    // Keys pick sections too: 3 is the editor section, J the next one.
-    typ(&mut app, &["3"]);
-    app.wait_for("id:row:editor.wrap")?;
+    // Keys pick sections too: 4 is Editor, J moves to Advanced.
+    typ(&mut app, &["4"]);
+    app.wait_for("id:row:keys.map")?;
     typ(&mut app, &["shift+j"]);
-    app.wait_for("id:row:format.final_newline")?;
+    app.wait_for("id:row:format.trim_whitespace")?;
     Ok(())
 }
 
@@ -304,22 +305,16 @@ fn settings_opens_with_each_section() -> Result<(), String> {
 fn a_checkbox_changes_the_app_and_config_toml_at_once() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
     app.press("id:section:editor")?;
-    app.wait_for("id:row:editor.wrap")?;
-    assert_eq!(app.screen().accessibility_state("label:editor.wrap")?.checked, Some(nsh_core::Checked::False));
-    app.press("label:editor.wrap")?;
-    app.wait_until("wrap on", Duration::from_secs(2), |s| {
-        s.accessibility_state("label:editor.wrap").is_ok_and(|a| a.checked == Some(nsh_core::Checked::True))
+    app.wait_for("id:row:editor.note_wrap")?;
+    assert_eq!(app.screen().accessibility_state("label:editor.note_wrap")?.checked, Some(nsh_core::Checked::True));
+    app.press("label:editor.note_wrap")?;
+    app.wait_until("wrap off", Duration::from_secs(2), |s| {
+        s.accessibility_state("label:editor.note_wrap").is_ok_and(|a| a.checked == Some(nsh_core::Checked::False))
     })?;
-    app.wait_for("editor.wrap = true")?;
-    // The change is on disk with no `:w`.
-    let cfg = written(&mut app, "config.toml with wrap on", |t| get(t, "editor", "wrap").and_then(|v| v.as_bool()) == Some(true))?;
-    assert_eq!(get(&cfg, "editor", "wrap").and_then(|v| v.as_bool()), Some(true));
-    // It is a checkbox, and its description takes the press too: pressed again, it turns off,
-    // on disk too.
-    assert!(app.screen().matches("role:checkbox[editor.wrap]")?, "{}", texts(&app));
-    app.press("text:Soft-wrap long lines")?;
-    app.wait_for("editor.wrap = false")?;
-    written(&mut app, "config.toml with wrap off", |t| get(t, "editor", "wrap").and_then(|v| v.as_bool()) == Some(false))?;
+    written(&mut app, "config.toml with note wrapping off", |t| get(t, "editor", "note_wrap").and_then(|v| v.as_bool()) == Some(false))?;
+    assert!(app.screen().matches("role:checkbox[editor.note_wrap]")?, "{}", texts(&app));
+    app.press("text:Wrap long lines in notes")?;
+    written(&mut app, "config.toml with note wrapping on", |t| get(t, "editor", "note_wrap").and_then(|v| v.as_bool()) == Some(true))?;
     // The keys still reach the app after a press: Esc closes Settings.
     typ(&mut app, &["escape"]);
     app.wait_for_gone("id:settings", Duration::from_secs(2))?;
@@ -329,16 +324,18 @@ fn a_checkbox_changes_the_app_and_config_toml_at_once() -> Result<(), String> {
 #[test]
 fn theme_mode_and_theme_cards_change_the_theme() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    assert!(app.screen().selected("id:theme=dark")?, "{}", texts(&app));
-    assert!(app.screen().matches("id:row:theme.dark")?);
+    app.press("id:section:appearance")?;
+    app.wait_for("id:row:theme")?;
+    app.press("id:theme=dark")?;
+    app.wait_for("id:row:theme.dark")?;
     app.press("id:theme=light")?;
     app.wait_for("id:row:theme.light")?;
     assert!(!app.screen().matches("id:row:theme.dark")?, "light mode lists only light themes");
     assert!(app.screen().selected("id:theme=light")?);
-    app.wait_for("text:theme.mode = \"light\"")?;
+    written(&mut app, "light appearance", |t| get(t, "theme", "mode").and_then(|v| v.as_str()) == Some("light"))?;
     app.press("label:Gruvbox Light")?;
     app.wait_until("the card picked", Duration::from_secs(2), |s| s.selected("id:theme.light=gruvbox-light").unwrap_or(false))?;
-    app.wait_for("text:theme.light = \"gruvbox-light\"")?;
+    written(&mut app, "light theme", |t| get(t, "theme", "light").and_then(|v| v.as_str()) == Some("gruvbox-light"))?;
     // System mode lists both, and says what the OS asks for now.
     app.press("id:theme=system")?;
     app.wait_for("id:row:system.now")?;
@@ -349,10 +346,10 @@ fn theme_mode_and_theme_cards_change_the_theme() -> Result<(), String> {
 #[test]
 fn keymap_change_in_settings_takes_effect_on_keys() -> Result<(), String> {
     let (mut app, _dir) = settings_on("abc\n", None)?;
-    app.press("id:section:keys & mouse")?;
+    app.press("id:section:editor")?;
     app.wait_for("id:row:keys.map")?;
     app.press("id:keys.map=classic")?;
-    app.wait_for("text:keys.map = \"classic\"")?;
+    written(&mut app, "classic keymap", |t| get(t, "keys", "map").and_then(|v| v.as_str()) == Some("classic"))?;
     // Classic keys: Ctrl+W closes Settings, and a letter types itself.
     typ(&mut app, &["ctrl+w"]);
     app.wait_for_gone("id:settings", Duration::from_secs(2))?;
@@ -364,12 +361,11 @@ fn keymap_change_in_settings_takes_effect_on_keys() -> Result<(), String> {
 #[test]
 fn steps_and_the_font_select_change_the_font() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    app.press("id:section:font")?;
+    app.press("id:section:editor")?;
     app.wait_for("id:font.size=value")?;
     assert!(app.shows("13 pt"), "{:?}", app.screen().texts());
     app.press("id:font.size+")?;
     app.wait_for("14 pt")?;
-    app.wait_for("font.size = 14.0")?;
     app.press("label:Decrease font.size")?;
     app.press("label:Decrease font.size")?;
     app.wait_for("12 pt")?;
@@ -377,43 +373,40 @@ fn steps_and_the_font_select_change_the_font() -> Result<(), String> {
     app.press("label:font.family")?;
     app.wait_for("text:Fira Code")?;
     app.press("text:Fira Code")?;
-    app.wait_for("text:font.family = \"Fira Code\"")?;
+    written(&mut app, "editor font family", |t| get(t, "font", "family").and_then(|v| v.as_str()) == Some("Fira Code"))?;
     Ok(())
 }
 
 #[test]
 fn keys_move_through_the_rows_and_change_them() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    typ(&mut app, &["3"]);
+    typ(&mut app, &["4"]);
+    app.wait_for("id:row:keys.map")?;
+    // Skip Editing controls to Display → numbers.
+    typ(&mut app, &["j", "j", "j"]);
     app.wait_for("id:row:editor.numbers")?;
     assert!(app.screen().selected("id:editor.numbers=hybrid")?);
     // l changes the row the keys are on: the numbers, from hybrid to relative.
     typ(&mut app, &["l"]);
     app.wait_until("relative", Duration::from_secs(2), |s| s.selected("id:editor.numbers=relative").unwrap_or(false))?;
-    // j goes to the cursor row. Enter changes it to the next shape.
-    typ(&mut app, &["j", "enter"]);
+    // j past wrap + cursorline to the cursor row. Enter changes it to the next shape.
+    typ(&mut app, &["j", "j", "j", "enter"]);
     app.wait_until("bar", Duration::from_secs(2), |s| s.selected("id:editor.cursor=bar").unwrap_or(false))?;
     Ok(())
 }
 
 #[test]
-fn the_preview_follows_the_options() -> Result<(), String> {
+fn advanced_source_options_are_saved() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    app.wait_for("id:settings-preview")?;
-    assert!(app.screen().matches(r#"text:/theme\.mode = "dark"/"#)?, "{:?}", app.screen().texts());
-    app.press("id:section:editor")?;
+    app.press("id:settings-advanced-toggle")?;
+    app.press("id:section:advanced")?;
     app.wait_for("id:row:editor.whitespace")?;
-    let dots = |s: &nsh_testing::Screen, n: usize| s.texts().iter().any(|t| t.starts_with(&format!("{}let mut pos", "·".repeat(n))));
-    assert!(!dots(app.screen(), 4), "no dots before: {:?}", app.screen().texts());
     app.press("label:editor.whitespace")?;
-    app.wait_until("four dots", Duration::from_secs(2), |s| dots(s, 4))?;
+    written(&mut app, "config.toml with whitespace on", |t| get(t, "editor", "whitespace").and_then(|v| v.as_bool()) == Some(true))?;
+    app.press("id:section:editor")?;
+    app.wait_for("id:indent.width=2")?;
     app.press("id:indent.width=2")?;
-    app.wait_until("two dots", Duration::from_secs(2), |s| dots(s, 2) && !dots(s, 4))?;
-    // The numbers follow too. Only absolute numbers show the last line as 12.
-    app.press("id:editor.numbers=off")?;
-    app.wait_until("no numbers", Duration::from_secs(2), |s| !s.shows("12"))?;
-    app.press("id:editor.numbers=absolute")?;
-    app.wait_for("12")?;
+    written(&mut app, "config.toml with two-space indentation", |t| get(t, "indent", "width").and_then(|v| v.as_integer()) == Some(2))?;
     Ok(())
 }
 
@@ -453,7 +446,8 @@ fn a_press_on_the_empty_area_keeps_settings_open() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
     // A short section leaves empty space under its rows, and the header has space beside the
     // title. A press there does not close Settings.
-    app.press("id:section:formatting")?;
+    app.press("id:settings-advanced-toggle")?;
+    app.press("id:section:advanced")?;
     app.wait_for("id:row:format.line_endings")?;
     // The window is 1200 by 800 points.
     for (x, y) in [(600.0, 700.0), (600.0, 20.0)] {
@@ -471,7 +465,7 @@ fn a_failed_write_shows_in_the_header() -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let (mut app, _dir) = settings_on("hello\n", None)?;
     app.press("id:section:editor")?;
-    app.press("label:editor.wrap")?;
+    app.press("label:editor.note_wrap")?;
     written(&mut app, "config.toml", |_| true)?;
     // config.toml and its folder refuse writes until this test ends.
     struct ReadOnly(std::path::PathBuf);
@@ -485,12 +479,12 @@ fn a_failed_write_shows_in_the_header() -> Result<(), String> {
     let folder = ReadOnly(path.parent().ok_or("no folder")?.to_path_buf());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&folder.0, std::fs::Permissions::from_mode(0o555)).map_err(|e| e.to_string())?;
-    app.press("label:editor.wrap")?;
+    app.press("label:editor.note_wrap")?;
     app.wait_for("id:settings-error")?;
     assert!(app.shows("Could not save config.toml."), "{:?}", app.screen().texts());
     drop(folder);
     // A good write clears it.
-    app.press("label:editor.wrap")?;
+    app.press("label:editor.note_wrap")?;
     app.wait_for_gone("id:settings-error", Duration::from_secs(5))?;
     Ok(())
 }
@@ -499,7 +493,9 @@ fn a_failed_write_shows_in_the_header() -> Result<(), String> {
 
 #[test]
 fn settings_offers_no_omarchy_theme_mode() -> Result<(), String> {
-    let (app, _dir) = settings_on("hello\n", None)?;
+    let (mut app, _dir) = settings_on("hello\n", None)?;
+    app.press("id:section:appearance")?;
+    app.wait_for("id:row:theme")?;
     for mode in ["light", "dark", "system"] {
         assert!(app.screen().matches(&format!("id:theme={mode}"))?, "{mode}");
     }
@@ -532,13 +528,17 @@ fn set_theme_omarchy_turns_into_system_and_says_so() -> Result<(), String> {
     app.wait_for("theme=omarchy is now theme=system. System follows the Omarchy theme")?;
     type_text(&mut app, ":Settings\n");
     app.wait_for("id:settings")?;
+    app.press("id:section:appearance")?;
+    app.wait_for("id:row:theme")?;
     assert!(app.screen().selected("id:theme=system")?, "{}", texts(&app));
     Ok(())
 }
 
 #[test]
 fn an_old_config_with_the_omarchy_mode_loads_as_system() -> Result<(), String> {
-    let (app, _dir) = settings_on("hello\n", Some("[ipc]\nenabled = false\n[theme]\nmode = \"omarchy\"\n"))?;
+    let (mut app, _dir) = settings_on("hello\n", Some("[ipc]\nenabled = false\n[theme]\nmode = \"omarchy\"\n"))?;
+    app.press("id:section:appearance")?;
+    app.wait_for("id:row:theme")?;
     assert!(app.screen().selected("id:theme=system")?, "{}", texts(&app));
     // System's rows show: the OS themes and what the OS asks for now (no Omarchy theme here).
     assert!(app.screen().matches("id:row:system.now")?);
@@ -549,8 +549,7 @@ fn an_old_config_with_the_omarchy_mode_loads_as_system() -> Result<(), String> {
 #[test]
 fn edit_config_toml_closes_settings_and_opens_the_file() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
-    // The path of config.toml shows under the sections.
-    app.wait_until("the path", Duration::from_secs(2), |s| s.texts().iter().any(|t| t.ends_with("nsvim/config.toml")))?;
+    app.press("id:settings-advanced-toggle")?;
     app.press("label:Edit config.toml")?;
     app.wait_for_gone("id:settings", Duration::from_secs(2))?;
     app.wait_for("id:text-area")?;
@@ -604,15 +603,17 @@ fn the_ready_step_lists_the_tips_of_the_keymap() -> Result<(), String> {
 #[test]
 fn hover_changes_the_other_sections_and_not_the_active_one() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
+    app.press("id:section:appearance")?;
+    app.wait_for("id:row:theme")?;
     let bg = |app: &Headless, sel: &str| app.screen().view_style(sel).ok().flatten().and_then(|s| s.background_color);
     let active = bg(&app, "id:section:appearance");
-    let other = bg(&app, "id:section:font");
+    let other = bg(&app, "id:section:editor");
     app.hover("id:section:appearance")?;
     app.wait(Duration::from_millis(100))?;
     assert_eq!(bg(&app, "id:section:appearance"), active, "the active section keeps its look under the pointer");
-    app.hover("id:section:font")?;
+    app.hover("id:section:editor")?;
     app.wait_until("the other section takes hover", Duration::from_secs(2), |s| {
-        s.view_style("id:section:font").ok().flatten().and_then(|s| s.background_color) != other
+        s.view_style("id:section:editor").ok().flatten().and_then(|s| s.background_color) != other
     })?;
     Ok(())
 }

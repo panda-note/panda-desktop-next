@@ -2,9 +2,10 @@
 // message, an error or the mode, and the pending keys or a button that shows the keys. Rust
 // gives what it shows (`Cmdline` in nsvim-native).
 
-import { signal, View } from "nsh";
-import { Cmdline, type CommandState, Shell } from "nsvim-native";
+import { effect, signal, Text, View } from "nsh";
+import { Cmdline, type CommandState, Shell, Status, type StatusState } from "nsvim-native";
 import { type FontState, Line, useFont } from "./font";
+import { ModeBadge } from "./status-line";
 
 /** The size of the command line's text, in points. */
 const SIZE = 12.5;
@@ -18,7 +19,7 @@ const TONE = {
 
 /** The command line. It shows always in vim, and in the classic keymap only for a command or
  * a message. */
-export function CommandLine() {
+export function CommandLine(props: { showMode?: boolean; saveStatus?: string; saveConflict?: boolean } = {}) {
   const font = useFont();
   // Vim is the default keymap: the line shows from the first frame, so the text area keeps
   // its height.
@@ -33,9 +34,16 @@ export function CommandLine() {
     pending: "",
   });
   Cmdline.onChange((c) => command.set(c));
+  const status = signal<StatusState | null>(null);
+  effect(() => Status.onChange((s) => status.set(s)));
   return (
-    <If when={command().shows}>
-      <View class="h-[22px] shrink-0 flex-row items-center overflow-hidden px-2 bg-background" testID="command-line">
+    <If when={command().shows || !!props.saveStatus}>
+      <View class="h-6 shrink-0 flex-row items-center gap-2 overflow-hidden border-t border-border pr-2 bg-background" testID="command-line">
+        <If when={props.showMode && status()?.badge}>
+          {(badge) => (
+            <ModeBadge font={font} badge={badge()} color={status()?.modeColor ?? "primary"} />
+          )}
+        </If>
         <If when={command().typing} else={<Message font={font} command={command()} />}>
           <View class="flex-1 flex-row items-center">
             <Line font={font} size={SIZE} mono class="text-foreground" testID="command-input">
@@ -46,6 +54,12 @@ export function CommandLine() {
               {command().after}
             </Line>
           </View>
+        </If>
+        <If when={!!props.saveStatus}>
+          <Text class={`w-44 max-w-[45%] shrink-0 truncate border-l border-border pl-2 text-right text-xs ${props.saveConflict || props.saveStatus === "Save failed" ? "text-destructive" : "text-muted-foreground"}`}
+            testID="panda-note-save-status">
+            {`Autosave · ${props.saveStatus}`}
+          </Text>
         </If>
       </View>
     </If>

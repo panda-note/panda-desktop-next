@@ -125,7 +125,7 @@ else
   program="$destination/share/nsvim/nsvim"
   # Launchers do not always have the bin folder on PATH, so the entry names the program in full.
   escaped="$(printf '%s' "$program" | sed -e 's/[\\"`$]/\\\\&/g' -e 's/%/%%/g')"
-  NSVIM_EXEC="Exec=\"$escaped\" %F" awk '/^Exec=/ { print ENVIRON["NSVIM_EXEC"]; next } { print }' \
+  NSVIM_EXEC="Exec=\"$escaped\" %U" awk '/^Exec=/ { print ENVIRON["NSVIM_EXEC"]; next } { print }' \
     "$source_dir/packaging/nsvim.desktop" > "$work/nsvim.desktop"
   install -m644 "$work/nsvim.desktop" "$destination/share/applications/nsvim.desktop"
   install -m644 "$source_dir/packaging/nsvim.svg" "$destination/share/icons/hicolor/scalable/apps/nsvim.svg"
@@ -165,7 +165,7 @@ if [ "$command_state" = installed ]; then
 else
   printf '%s is not from the nsvim installer, so it stays. Run: %s .\n' "$command_path" "$program"
 fi
-printf '%s\n' 'Panda Desktop Next opens the notes workspace. The NsVim editor is available from its Code editor button.'
+printf '%s\n' 'Panda Note opens the notes screen. The optional code editor is available from the Editor button.'
 if [ "$platform" = linux ]; then
   printf '%s\n' 'nsvim needs GTK 4.14 or later.'
 fi

@@ -1,6 +1,25 @@
 //! Panda Server connection and note editing state.
 
-use std::sync::{Mutex, OnceLock};
+#[path = "panda_journal.rs"]
+mod journal;
+#[path = "panda_todo_editor.rs"]
+pub mod todo_editor;
+#[path = "panda_trash.rs"]
+pub(super) mod trash;
+
+#[path = "panda_cache.rs"]
+mod cache;
+#[path = "panda_images.rs"]
+mod images;
+#[path = "panda_instances.rs"]
+pub(crate) mod instances;
+#[path = "panda_local.rs"]
+mod local;
+#[path = "panda_search.rs"]
+mod search;
+
+use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 use reqwest::{Client, Method};
@@ -8,9 +27,12 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::bridge;
 
+static CONNECT_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 const PROTOCOL_VERSION: u32 = 1;
 const CREDENTIAL_SERVICE: &str = "org.panda-note.desktop-next";
 
+static PROFILE_WRITE: Mutex<()> = Mutex::new(());
 static CLIENT: OnceLock<Mutex<Option<PandaApi>>> = OnceLock::new();
 
 fn client() -> &'static Mutex<Option<PandaApi>> {
@@ -47,7 +69,11 @@ impl PandaApi {
         } else {
             format!("{trimmed}/api/v1")
         };
-        let http = Client::builder().timeout(std::time::Duration::from_secs(30)).build().unwrap_or_else(|_| Client::new());
+        let http = Client::builder()
+            .redirect_policy(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .expect("Panda HTTP client");
         Self { http, base_url: normalized, token }
     }
 
@@ -542,7 +568,10 @@ impl PandaApi {
             }
             let response: TodoPage = self.request(Method::GET, &url, None).await?;
             all.extend(response.items);
-            let Some(next) = response.next_cursor else { return Ok(all) };
+            let Some(next) = response.next_cursor else {
+                sort_todos_for_display(&mut all, filter);
+                return Ok(all);
+            };
             cursor = Some(next);
         }
     }
@@ -595,10 +624,14 @@ impl PandaApi {
     }
 
     async fn delete_todo(&self, todo: &TodoRecord) -> Result<(), PandaApiError> {
+        self.delete_todo_with_mode(todo, false).await
+    }
+
+    async fn delete_todo_with_mode(&self, todo: &TodoRecord, permanent: bool) -> Result<(), PandaApiError> {
         self.request::<serde_json::Value>(
             Method::DELETE,
             &format!(
-                "/todos/{}?base_revision={}&if_match_etag={}&permanent=false",
+                "/todos/{}?base_revision={}&if_match_etag={}&permanent={permanent}",
                 encode_query(&todo.id),
                 todo.revision,
                 encode_query(&todo.etag)
@@ -644,67 +677,68 @@ fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("Panda API runtime")
 }
 
-fn draft_path(memo_id: &str) -> Option<std::path::PathBuf> {
-    let id: String = memo_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    if id.is_empty() {
+pub(super) fn draft_path(server: &str, id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
         return None;
     }
-    dirs::data_local_dir().map(|root| root.join("Panda Desktop Next").join("drafts").join(format!("{id}.json")))
+    let root = if server.is_empty() {
+        dirs::data_local_dir()?.join("Panda Desktop Next")
+    } else {
+        cache::instance_dir(server)
+    };
+    Some(root.join("drafts").join(format!("{id}.json")))
 }
 
 fn server_profile_path() -> Option<std::path::PathBuf> {
-    dirs::config_dir().map(|root| root.join("Panda Desktop Next").join("server.json"))
+    let current = crate::config::config_dir().join("server.json");
+    if current.exists() || std::env::var_os("NSVIM_NEXT_HOME").is_some() {
+        return Some(current);
+    }
+    let legacy = dirs::config_dir()?.join("Panda Desktop Next").join("server.json");
+    Some(if legacy.exists() { legacy } else { current })
 }
 
-fn saved_server_urls() -> Vec<String> {
+fn normalize_base_url(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if url.ends_with("/api/v1") || url.ends_with("/panda/v1") {
+        url.to_owned()
+    } else {
+        format!("{url}/api/v1")
+    }
+}
+
+/// Resolve a blob path from Panda Server behind the configured API prefix.
+fn resource_blob_url(base_url: &str, reference: &str) -> Option<reqwest::Url> {
+    let base = reqwest::Url::parse(&format!("{}/", base_url.trim_end_matches('/'))).ok()?;
+    let resolved = base.join(reference).ok()?;
+    if !matches!(resolved.scheme(), "http" | "https") || resolved.origin() != base.origin() {
+        return None;
+    }
+    let suffix = resolved.path().strip_prefix(base.path())
+        .or_else(|| resolved.path().strip_prefix("/api/v1/"))?;
+    let id = suffix.strip_prefix("resources/")?.strip_suffix("/blob")?;
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+        return None;
+    }
+    let mut url = base.join(suffix).ok()?;
+    url.set_query(resolved.query());
+    Some(url)
+}
+
+
+pub(crate) fn has_saved_api_token(url: &str) -> bool {
+    load_api_token(url).is_ok_and(|token| token.is_some_and(|value| !value.is_empty()))
+}
+
+fn saved_preference(key: &str) -> Option<serde_json::Value> {
     server_profile_path()
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .map(|value| {
-            value
-                .get("server_urls")
-                .and_then(serde_json::Value::as_array)
-                .map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect())
-                .unwrap_or_else(|| {
-                    value.get("server_url").and_then(serde_json::Value::as_str).map(|url| vec![url.to_string()]).unwrap_or_default()
-                })
-        })
-        .unwrap_or_default()
+        .and_then(|value| value.get("panda_preferences")?.get(key).cloned())
 }
 
-fn persist_server_url(server_url: &str) -> std::io::Result<()> {
-    let Some(path) = server_profile_path() else { return Ok(()) };
-    let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
-    std::fs::create_dir_all(parent)?;
-    let mut urls = saved_server_urls();
-    urls.retain(|url| url != server_url);
-    urls.insert(0, server_url.to_string());
-    urls.truncate(8);
-    let mut profile = std::fs::read(&path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    if !profile.is_object() {
-        profile = serde_json::json!({});
-    }
-    profile.as_object_mut().expect("object ensured").insert("server_urls".into(), serde_json::json!(urls));
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, profile.to_string())?;
-    if path.exists() {
-        std::fs::remove_file(&path)?;
-    }
-    std::fs::rename(temp, path)
-}
-
-fn saved_confirm_permanent_delete() -> bool {
-    server_profile_path()
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|value| value.get("panda_preferences")?.get("confirm_permanent_delete")?.as_bool())
-        .unwrap_or(true)
-}
-
-fn persist_confirm_permanent_delete(enabled: bool) -> std::io::Result<()> {
+fn persist_preference(key: &str, value: serde_json::Value) -> std::io::Result<()> {
+    let _guard = PROFILE_WRITE.lock().expect("Panda profile lock");
     let Some(path) = server_profile_path() else { return Ok(()) };
     let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
     std::fs::create_dir_all(parent)?;
@@ -724,13 +758,8 @@ fn persist_confirm_permanent_delete(enabled: bool) -> std::io::Result<()> {
         .expect("preferences ensured")
         .as_object_mut()
         .expect("preferences object")
-        .insert("confirm_permanent_delete".into(), serde_json::json!(enabled));
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, profile.to_string())?;
-    if path.exists() {
-        std::fs::remove_file(&path)?;
-    }
-    std::fs::rename(temp, path)
+        .insert(key.into(), value);
+    crate::services::io::write_atomic(&path, profile.to_string().as_bytes())
 }
 
 fn load_sync_checkpoint(server_url: &str) -> SyncCheckpoint {
@@ -748,6 +777,7 @@ fn load_sync_checkpoint(server_url: &str) -> SyncCheckpoint {
 }
 
 fn persist_sync_checkpoint(server_url: &str, checkpoint: &SyncCheckpoint) -> std::io::Result<()> {
+    let _guard = PROFILE_WRITE.lock().expect("Panda profile lock");
     let Some(path) = server_profile_path() else { return Ok(()) };
     let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
     std::fs::create_dir_all(parent)?;
@@ -766,12 +796,7 @@ fn persist_sync_checkpoint(server_url: &str, checkpoint: &SyncCheckpoint) -> std
         .as_object_mut()
         .expect("object ensured")
         .insert(server_url.to_string(), serde_json::to_value(checkpoint).unwrap_or_default());
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, profile.to_string())?;
-    if path.exists() {
-        std::fs::remove_file(&path)?;
-    }
-    std::fs::rename(temp, path)
+    crate::services::io::write_atomic(&path, profile.to_string().as_bytes())
 }
 
 fn load_api_token(server_url: &str) -> Result<Option<String>, String> {
@@ -834,7 +859,7 @@ struct SyncDelta {
     changes: Vec<SyncChange>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 struct SyncCheckpoint {
     device_id: String,
     cursor: u64,
@@ -862,7 +887,7 @@ struct ResourceRecord {
     mime_type: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct TodoRecord {
     pub id: String,
     pub title: String,
@@ -876,17 +901,24 @@ pub struct TodoRecord {
     pub is_deleted: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+fn sort_todos_for_display(todos: &mut [TodoRecord], filter: &str) {
+    if filter == "all" {
+        todos.sort_by_key(|todo| todo.status == "completed");
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct NotebookRecord {
     pub id: String,
     pub parent_id: Option<String>,
     pub name: String,
+    pub slug: Option<String>,
     pub depth: i32,
     pub sort_order: i32,
     pub memo_count: i64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MemoRecord {
     pub id: String,
     pub title: Option<String>,
@@ -930,18 +962,20 @@ struct MemoContent {
     body: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 struct EditLease {
     id: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct LocalDraft {
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub(super) struct LocalDraft {
     title: String,
     markdown: String,
+    #[serde(default)]
+    base_etag: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ActiveMemo {
     pub id: String,
     pub notebook_id: String,
@@ -964,8 +998,19 @@ struct SaveAck {
 
 pub struct PandaState {
     pub confirm_permanent_delete: bool,
+    pub journal_folder: String,
+    journal_pending: bool,
     pub server_url: String,
-    pub server_profiles: Vec<String>,
+    pub server_profiles: Vec<instances::Instance>,
+    pub instance_busy: bool,
+    pub instance_status: String,
+    snapshot: Option<cache::Snapshot>,
+    snapshot_edit: u64,
+    workspace_syncing: bool,
+    capture_syncing: bool,
+    pub captures_waiting: usize,
+    retry_connection: bool,
+    note_request: u64,
     pub connected: bool,
     pub loading: bool,
     pub status: String,
@@ -977,17 +1022,22 @@ pub struct PandaState {
     pub pinned_only: bool,
     pub archived_only: bool,
     pub trash: bool,
+    pub(super) trash_busy: bool,
     pub search: String,
+    search_token: Arc<AtomicU64>,
+    pub(crate) global_search: search::GlobalSearch,
     pub todos: Vec<TodoRecord>,
     pub todo_filter: String,
     pub todo_generation: u64,
     pub selected_todo: Option<String>,
-    pub todo_title_draft: String,
-    pub todo_note_draft: String,
-    pub todo_due_date_draft: String,
-    pub todo_priority_draft: String,
-    pub todo_linked_memo_draft: Option<String>,
+    pub todo_draft: todo_editor::TodoDraft,
+    todo_drafts: std::collections::HashMap<String, todo_editor::TodoDraft>,
+    pub todo_saving: Option<String>,
+    pub todo_editor_doc_id: Option<u64>,
     pub showing_todos: bool,
+    pub todo_composer_seq: u64,
+    pub ui_command: String,
+    pub ui_command_seq: u64,
     pub active: Option<ActiveMemo>,
     pub saved_text: String,
     pub saved_title: String,
@@ -995,14 +1045,44 @@ pub struct PandaState {
     pub saving: bool,
     pub conflict: bool,
     pub draft_markdown: String,
+    draft_worker: Option<std::sync::mpsc::Sender<super::panda_drafts::Job>>,
+    drafts_pending: std::collections::HashMap<String, (u64, LocalDraft)>,
+    draft_revision: u64,
+    local_revision: Option<u64>,
+    pub save_error: Option<String>,
+    closing_note: bool,
+    close_ready: Option<u64>,
+    /// Vim `TextArea` document id for the active memo body (`None` until Source edit binds one).
+    pub editor_doc_id: Option<u64>,
+    editor_memo_id: Option<String>,
+}
+
+impl PandaState {
+    pub(crate) fn has_cached_workspace(&self) -> bool {
+        self.snapshot.is_some()
+    }
 }
 
 impl Default for PandaState {
     fn default() -> Self {
+        let profiles = instances::saved_instances();
         Self {
-            confirm_permanent_delete: saved_confirm_permanent_delete(),
-            server_url: saved_server_urls().first().cloned().unwrap_or_default(),
-            server_profiles: saved_server_urls(),
+            confirm_permanent_delete: saved_preference("confirm_permanent_delete").and_then(|value| value.as_bool()).unwrap_or(true),
+            journal_folder: saved_preference("journal_folder")
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "Journal".into()),
+            journal_pending: false,
+            server_url: profiles.first().map(|row| row.url.clone()).unwrap_or_default(),
+            server_profiles: profiles,
+            instance_busy: false,
+            instance_status: String::new(),
+            snapshot: None,
+            snapshot_edit: 0,
+            workspace_syncing: false,
+            capture_syncing: false,
+            captures_waiting: 0,
+            retry_connection: true,
+            note_request: 0,
             connected: false,
             loading: false,
             status: "Connect to your Panda Server".into(),
@@ -1014,17 +1094,22 @@ impl Default for PandaState {
             pinned_only: false,
             archived_only: false,
             trash: false,
+            trash_busy: false,
             search: String::new(),
+            search_token: Default::default(),
+            global_search: Default::default(),
             todos: Vec::new(),
             todo_filter: "all".into(),
             todo_generation: 0,
             selected_todo: None,
-            todo_title_draft: String::new(),
-            todo_note_draft: String::new(),
-            todo_due_date_draft: String::new(),
-            todo_priority_draft: "0".into(),
-            todo_linked_memo_draft: None,
+            todo_draft: Default::default(),
+            todo_drafts: Default::default(),
+            todo_saving: None,
+            todo_editor_doc_id: None,
             showing_todos: false,
+            todo_composer_seq: 0,
+            ui_command: String::new(),
+            ui_command_seq: 0,
             active: None,
             saved_text: String::new(),
             saved_title: String::new(),
@@ -1032,6 +1117,15 @@ impl Default for PandaState {
             saving: false,
             conflict: false,
             draft_markdown: String::new(),
+            draft_worker: None,
+            drafts_pending: Default::default(),
+            draft_revision: 0,
+            local_revision: None,
+            save_error: None,
+            closing_note: false,
+            close_ready: None,
+            editor_doc_id: None,
+            editor_memo_id: None,
         }
     }
 }
@@ -1059,9 +1153,13 @@ fn apply_workspace_sync(state: &mut PandaState, sync: WorkspaceSync) {
         state.todos = todos;
     }
     for todo in sync.todo_updates {
-        state.todos.retain(|item| item.id != todo.id);
-        state.todos.push(todo);
+        if let Some(item) = state.todos.iter_mut().find(|item| item.id == todo.id) {
+            *item = todo;
+        } else {
+            state.todos.insert(0, todo);
+        }
     }
+    sort_todos_for_display(&mut state.todos, &state.todo_filter);
     state.memos.retain(|memo| {
         (!memo.is_deleted || state.trash)
             && (!state.trash || memo.is_deleted)
@@ -1096,14 +1194,12 @@ fn apply_workspace_sync(state: &mut PandaState, sync: WorkspaceSync) {
             state.status = "This note changed remotely but could not be reloaded".into();
         }
     }
-    state.list_generation = state.list_generation.wrapping_add(1);
-    state.todo_generation = state.todo_generation.wrapping_add(1);
 }
 
 impl super::App {
     pub fn panda_set_confirm_permanent_delete(&mut self, enabled: bool) {
         self.panda.confirm_permanent_delete = enabled;
-        if let Err(error) = persist_confirm_permanent_delete(enabled) {
+        if let Err(error) = persist_preference("confirm_permanent_delete", enabled.into()) {
             self.panda.status = format!("Could not save Panda preferences: {error}");
         }
     }
@@ -1114,69 +1210,78 @@ impl super::App {
     }
 
     pub fn panda_set_title(&mut self, title: String) {
+        if self.panda.draft_title == title { return; }
         self.panda.draft_title = title;
         self.panda_edit();
     }
 
-    pub fn panda_connect(&mut self, server_url: String, token: String) {
-        self.panda.loading = true;
-        self.panda.status = "Connecting to Panda Server".into();
-        thread::spawn(move || {
-            let normalized = PandaApi::new(server_url.clone(), String::new());
-            let token = if token.trim().is_empty() {
-                load_api_token(&normalized.base_url).ok().flatten().unwrap_or_default()
-            } else {
-                token.trim().to_string()
-            };
-            let api = PandaApi::new(server_url.clone(), token);
-            let result = if api.token.is_empty() {
-                Err("Enter an API token or save one in the system credential store".to_string())
-            } else {
-                let checkpoint = load_sync_checkpoint(&api.base_url);
-                runtime().block_on(api.refresh_workspace(checkpoint, None, false)).map_err(|error| error.message)
-            };
-            let sync_error = result
-                .as_ref()
-                .ok()
-                .and_then(|sync| persist_sync_checkpoint(&api.base_url, &sync.checkpoint).err())
-                .map(|error| error.to_string());
-            let vault_warning = if result.is_ok() { store_api_token(&api.base_url, &api.token).err() } else { None };
-            if result.is_ok() {
-                *client().lock().expect("Panda API lock") = Some(api);
-                let _ = persist_server_url(&server_url);
-            }
-            let server_profiles = saved_server_urls();
-            bridge::update(move |app, _| {
-                app.panda.loading = false;
-                match result {
-                    Ok(sync) => {
-                        app.panda.connected = true;
-                        app.panda.server_url = server_url;
-                        app.panda.server_profiles = server_profiles;
-                        app.panda.selected_notebook = None;
-                        app.panda.selected_tag = None;
-                        app.panda.pinned_only = false;
-                        app.panda.archived_only = false;
-                        app.panda.trash = false;
-                        apply_workspace_sync(&mut app.panda, sync);
-                        app.panda.status =
-                            sync_error.map_or_else(|| "Connected".into(), |error| format!("Connected · sync cursor not saved: {error}"));
-                        if let Some(error) = vault_warning {
-                            app.panda.status = format!("{} · token not saved to credential store: {error}", app.panda.status);
-                        }
-                    }
-                    Err(error) => app.panda.status = error,
+    /// Open or refresh the vim buffer that backs the active memo's Markdown (Source mode).
+    pub fn panda_bind_editor_doc(&mut self) {
+        if self.panda.showing_todos {
+            return;
+        }
+        let Some(active) = &self.panda.active else { return };
+        self.panda.editor_memo_id = Some(active.id.clone());
+        let text = self.panda.draft_markdown.clone();
+        if let Some(id) = self.panda.editor_doc_id {
+            if let Some(i) = self.ed.docs.iter().position(|doc| doc.id == id) {
+                if self.ed.docs[i].buf.text() != text {
+                    self.ed.docs[i].buf.recover(&text);
                 }
-            });
-        });
+                self.ed.active = i;
+                self.apply_doc_opts();
+                return;
+            }
+            self.panda.editor_doc_id = None;
+        }
+
+        let buf = editor::buffer::Buffer::from_str(&text);
+        let doc = editor::editor::Doc::new(buf);
+        self.panda.editor_doc_id = Some(doc.id);
+        self.ed.docs.push(doc);
+        self.ed.active = self.ed.docs.len() - 1;
+        self.apply_doc_opts();
     }
 
+    /// Push vim buffer edits into the Panda draft (and debounced save).
+    pub fn panda_sync_from_editor(&mut self) {
+        if self.is_todo_doc(self.ed.active) {
+            self.panda_sync_todo_editor();
+            return;
+        }
+        if !self.ed.has_doc()
+            || self.panda.active.as_ref().is_none_or(|memo| Some(&memo.id) != self.panda.editor_memo_id.as_ref())
+        {
+            return;
+        }
+        let Some(id) = self.panda.editor_doc_id else { return };
+        if self.ed.doc().id != id {
+            return;
+        }
+        let text = self.ed.buf().text();
+        if text == self.panda.draft_markdown {
+            return;
+        }
+        self.panda.draft_markdown = text;
+        self.panda_edit();
+    }
+
+    pub(crate) fn is_panda_doc(&self, index: usize) -> bool {
+        self.ed.docs.get(index).is_some_and(|doc| Some(doc.id) == self.panda.editor_doc_id)
+    }
+
+    /// Fetch an attachment/image URL with the connected API token as a `data:` URL for TextView.
     pub fn panda_filter_notebook(&mut self, notebook_id: Option<String>) {
         self.panda.selected_notebook = notebook_id.clone();
         self.panda.selected_tag = None;
         self.panda.pinned_only = false;
         self.panda.archived_only = false;
         self.panda.trash = false;
+        if client().lock().expect("Panda API lock").is_none() {
+            self.panda.loading = false;
+            self.panda.status = "Connect to Panda Server first".into();
+            return;
+        }
         self.panda.loading = true;
         self.panda.list_generation += 1;
         let generation = self.panda.list_generation;
@@ -1189,7 +1294,7 @@ impl super::App {
                             .block_on(async { api.list_memos(notebook_id.as_deref(), Some(&query), false).await.map_err(|e| e.message) })
                     },
                 );
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 if app.panda.list_generation != generation {
                     return;
                 }
@@ -1198,60 +1303,6 @@ impl super::App {
                     Ok(memos) => {
                         app.panda.memos = memos;
                         app.panda.status = "Connected".into();
-                    }
-                    Err(error) => app.panda.status = error,
-                }
-            });
-        });
-    }
-
-    pub fn panda_refresh(&mut self) {
-        self.panda.loading = true;
-        self.panda.list_generation += 1;
-        let generation = self.panda.list_generation;
-        let query = self.panda.search.clone();
-        let trash = self.panda.trash;
-        let todo_filter = self.panda.todo_filter.clone();
-        let active_memo_id = self.panda.active.as_ref().map(|memo| memo.id.clone());
-        let active_dirty = self.panda.draft_markdown != self.panda.saved_text || self.panda.draft_title != self.panda.saved_title;
-        thread::spawn(move || {
-            let result =
-                client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
-                    |api| {
-                        let profile_key = api.base_url.clone();
-                        let checkpoint = load_sync_checkpoint(&profile_key);
-                        runtime().block_on(async {
-                            let mut sync = api
-                                .refresh_workspace(checkpoint, active_memo_id.as_deref(), active_dirty)
-                                .await
-                                .map_err(|error| error.message)?;
-                            // Search is server-side and may match content beyond the summary excerpt.
-                            if !query.trim().is_empty() {
-                                sync.memos = Some(api.list_memos(None, Some(&query), trash).await.map_err(|error| error.message)?);
-                            } else if trash {
-                                sync.memos = Some(api.list_memos(None, None, true).await.map_err(|error| error.message)?);
-                            }
-                            sync.todos = Some(api.list_todos(&todo_filter).await.map_err(|error| error.message)?);
-                            sync.todo_updates.clear();
-                            Ok::<_, String>((profile_key, sync))
-                        })
-                    },
-                );
-            let sync_error = result
-                .as_ref()
-                .ok()
-                .and_then(|(profile_key, sync)| persist_sync_checkpoint(profile_key, &sync.checkpoint).err())
-                .map(|error| error.to_string());
-            bridge::update(move |app, _| {
-                if app.panda.list_generation != generation {
-                    return;
-                }
-                app.panda.loading = false;
-                match result {
-                    Ok((_, sync)) => {
-                        apply_workspace_sync(&mut app.panda, sync);
-                        app.panda.status =
-                            sync_error.map_or_else(|| "Synced".into(), |error| format!("Synced · cursor not saved: {error}"));
                     }
                     Err(error) => app.panda.status = error,
                 }
@@ -1272,7 +1323,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.create_notebook(&name, (!parent_id.is_empty()).then_some(parent_id.as_str()))));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(notebook) => {
@@ -1290,18 +1341,29 @@ impl super::App {
         if notebook_id.is_empty() || name.is_empty() {
             return;
         }
+        let server = self.panda.server_url.clone();
+        let generation = CONNECT_GENERATION.load(Ordering::Relaxed);
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
                 .lock()
                 .expect("Panda API lock")
                 .clone()
+                .filter(|api| api.base_url == server)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.rename_notebook(&notebook_id, &name)));
-            bridge::update(move |app, _| {
+            if let Ok(notebook) = &result {
+                let _ = cache::save_renamed_notebook(&server, notebook);
+            }
+            bridge::update_from_worker(move |app, _| {
+                if CONNECT_GENERATION.load(Ordering::Relaxed) != generation { return; }
                 app.panda.loading = false;
                 match result {
                     Ok(notebook) => {
+                        app.panda.snapshot_edit = app.panda.snapshot_edit.wrapping_add(1);
+                        if let Some(snapshot) = &mut app.panda.snapshot {
+                            snapshot.acknowledge_notebook(&notebook);
+                        }
                         if let Some(item) = app.panda.notebooks.iter_mut().find(|item| item.id == notebook_id) {
                             *item = notebook;
                         }
@@ -1334,7 +1396,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.reorder_notebooks(parent_id.as_deref(), &ids)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(notebooks) => {
@@ -1357,7 +1419,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_notebook(&id)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(()) => {
@@ -1418,7 +1480,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| "Connect to Panda Server first".to_string())
                 .and_then(|api| runtime().block_on(async { api.list_memos(None, Some(&query), show).await.map_err(|e| e.message) }));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 if app.panda.list_generation != generation {
                     return;
                 }
@@ -1451,7 +1513,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_tags(&active, tags.clone())));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(ack) => {
                     if let Some(memo) = app.panda.active.as_mut().filter(|memo| memo.id == active.id) {
                         memo.tags = tags.clone();
@@ -1481,7 +1543,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_memo(&memo_id, false)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(()) => {
@@ -1498,6 +1560,7 @@ impl super::App {
     }
 
     pub fn panda_delete_memo_permanently(&mut self, memo_id: String) {
+        if self.panda.trash_busy { return; }
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
@@ -1506,7 +1569,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_memo(&memo_id, true)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(()) => {
@@ -1523,6 +1586,7 @@ impl super::App {
     }
 
     pub fn panda_restore_memo(&mut self, memo_id: String) {
+        if self.panda.trash_busy { return; }
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
@@ -1531,7 +1595,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.restore_memo(&memo_id)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(()) => {
@@ -1549,7 +1613,10 @@ impl super::App {
         if memo.notebook_id == notebook_id {
             return;
         }
-        let id = memo.id.clone();
+        self.panda_move_memo_by_id(memo.id, notebook_id);
+    }
+
+    pub(super) fn panda_move_memo_by_id(&mut self, id: String, notebook_id: String) {
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
@@ -1558,7 +1625,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.move_memo(&id, &notebook_id)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok(()) => {
@@ -1594,7 +1661,7 @@ impl super::App {
                     let base_url = api.base_url.clone();
                     runtime().block_on(api.upload_resource(&active.id, &path)).map(|resource| (base_url, resource))
                 });
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
                 app.panda.loading = false;
                 match result {
                     Ok((base_url, resource)) => {
@@ -1618,107 +1685,12 @@ impl super::App {
                                 app.panda.draft_markdown.push('\n');
                             }
                             app.panda.draft_markdown.push_str(&link);
+                            app.panda_bind_editor_doc();
                             app.panda_edit();
                             app.panda.status = format!("Uploaded {}", filename);
                         }
                     }
                     Err(error) => app.panda.status = error.message,
-                }
-            });
-        });
-    }
-
-    pub fn panda_upload_clipboard_image(&mut self, data_url: String) {
-        use base64::Engine as _;
-        let Some(active) = self.panda.active.clone() else {
-            self.panda.status = "Open a note before pasting an image".into();
-            return;
-        };
-        let Some((header, encoded)) = data_url.split_once(',') else {
-            self.panda.status = "Clipboard image is not a data URL".into();
-            return;
-        };
-        let mime = header
-            .strip_prefix("data:")
-            .and_then(|head| head.strip_suffix(";base64"))
-            .filter(|mime| mime.starts_with("image/"))
-            .unwrap_or("image/png")
-            .to_string();
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(encoded) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.panda.status = format!("Could not read clipboard image: {error}");
-                return;
-            }
-        };
-        self.panda.loading = true;
-        thread::spawn(move || {
-            let result = client()
-                .lock()
-                .expect("Panda API lock")
-                .clone()
-                .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
-                .and_then(|api| {
-                    let base_url = api.base_url.clone();
-                    runtime()
-                        .block_on(api.upload_resource_bytes(&active.id, "clipboard-image.png", &mime, bytes))
-                        .map(|resource| (base_url, resource))
-                });
-            bridge::update(move |app, _| {
-                app.panda.loading = false;
-                match result {
-                    Ok((base_url, resource)) => {
-                        if app.panda.active.as_ref().is_some_and(|memo| memo.id == active.id) {
-                            let filename = resource.filename.unwrap_or_else(|| "clipboard-image.png".into());
-                            let origin = ["/panda/api/v1", "/panda/v1", "/api/v1"]
-                                .iter()
-                                .find_map(|suffix| base_url.strip_suffix(suffix))
-                                .unwrap_or(&base_url);
-                            let url = format!("{origin}{}", resource.url);
-                            let link = format!("![clipboard image]({url})");
-                            if !app.panda.draft_markdown.is_empty() && !app.panda.draft_markdown.ends_with('\n') {
-                                app.panda.draft_markdown.push('\n');
-                            }
-                            if !app.panda.draft_markdown.is_empty() {
-                                app.panda.draft_markdown.push('\n');
-                            }
-                            app.panda.draft_markdown.push_str(&link);
-                            app.panda_edit();
-                            app.panda.status = format!("Uploaded {filename}");
-                        }
-                    }
-                    Err(error) => app.panda.status = error.message,
-                }
-            });
-        });
-    }
-
-    pub fn panda_search(&mut self, query: String) {
-        self.panda.search = query.clone();
-        self.panda.loading = true;
-        self.panda.list_generation += 1;
-        let generation = self.panda.list_generation;
-        let notebook = self.panda.selected_notebook.clone();
-        let trash = self.panda.trash;
-        thread::spawn(move || {
-            thread::sleep(std::time::Duration::from_millis(250));
-            let result =
-                client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
-                    |api| {
-                        runtime().block_on(async { api.list_memos(notebook.as_deref(), Some(&query), trash).await.map_err(|e| e.message) })
-                    },
-                );
-            bridge::update(move |app, _| {
-                if app.panda.list_generation != generation || app.panda.search != query {
-                    return;
-                }
-                app.panda.loading = false;
-                match result {
-                    Ok(memos) => {
-                        app.panda.memos = memos;
-                        app.panda.status = "Connected".into();
-                    }
-                    Err(error) => app.panda.status = error,
                 }
             });
         });
@@ -1734,7 +1706,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_pinned(&memo, pinned)));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(ack) => {
                     if let Some(item) = app.panda.memos.iter_mut().find(|item| item.id == memo_id) {
                         item.is_pinned = pinned;
@@ -1764,7 +1736,7 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_archived(&memo, archived)));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(ack) => {
                     if let Some(item) = app.panda.memos.iter_mut().find(|item| item.id == memo_id) {
                         item.is_archived = archived;
@@ -1785,20 +1757,59 @@ impl super::App {
     }
 
     pub fn panda_show_todos(&mut self, show: bool) {
+        if self.panda.showing_todos == show {
+            return;
+        }
+        if !show {
+            self.panda_close_todo_editor();
+        }
         self.panda.showing_todos = show;
         self.panda.active = None;
+        if show {
+            let pick = self.panda.selected_todo.clone().filter(|id| self.panda.todos.iter().any(|todo| &todo.id == id))
+                .or_else(|| self.panda.todos.first().map(|todo| todo.id.clone()));
+            if let Some(id) = pick {
+                self.panda_select_todo(id);
+            }
+        }
+    }
+
+    pub(crate) fn panda_compose_todo(&mut self) {
+        if !self.panda.connected {
+            return;
+        }
+        self.panda_show_todos(true);
+        if !matches!(self.panda.todo_filter.as_str(), "all" | "active") {
+            self.panda_filter_todos("all".into());
+        }
+        self.panda.todo_composer_seq = self.panda.todo_composer_seq.wrapping_add(1);
+    }
+
+    pub(super) fn panda_queue_ui(&mut self, command: &str) {
+        self.panda.ui_command = command.to_owned();
+        self.panda.ui_command_seq = self.panda.ui_command_seq.wrapping_add(1);
+    }
+
+    pub fn panda_find_linked_notes(server: &str, query: &str) -> Option<Vec<MemoRecord>> {
+        let api = client().lock().ok()?.clone().filter(|api| api.base_url == server)?;
+        let query = query.trim();
+        runtime().block_on(async {
+            let rows = tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                api.list_memos(None, (!query.is_empty()).then_some(query), false),
+            )
+            .await.ok()?.ok()?;
+            Some(rows.into_iter().filter(|note| !note.is_deleted).collect())
+        })
     }
 
     pub fn panda_filter_todos(&mut self, filter: String) {
+        let previous = self.panda.selected_todo.clone();
+        self.panda_clear_todo_selection();
         self.panda.todo_filter = filter.clone();
-        self.panda.selected_todo = None;
-        self.panda.todo_title_draft.clear();
-        self.panda.todo_note_draft.clear();
-        self.panda.todo_due_date_draft.clear();
-        self.panda.todo_priority_draft = "0".into();
-        self.panda.todo_linked_memo_draft = None;
         self.panda.todo_generation += 1;
         let generation = self.panda.todo_generation;
+        let instance = self.panda.server_url.clone();
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
@@ -1807,16 +1818,17 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.list_todos(&filter)));
-            bridge::update(move |app, _| {
-                if app.panda.todo_generation != generation {
+            bridge::update_from_worker(move |app, _| {
+                if app.panda.todo_generation != generation || app.panda.server_url != instance {
                     return;
                 }
                 app.panda.loading = false;
                 match result {
                     Ok(todos) => {
                         app.panda.todos = todos;
-                        if let Some(first) = app.panda.todos.first() {
-                            let id = first.id.clone();
+                        let pick = previous.filter(|id| app.panda.todos.iter().any(|todo| &todo.id == id))
+                            .or_else(|| app.panda.todos.first().map(|todo| todo.id.clone()));
+                        if let Some(id) = pick {
                             app.panda_select_todo(id);
                         }
                         app.panda.status = format!("Tasks: {filter}");
@@ -1828,6 +1840,7 @@ impl super::App {
     }
 
     pub fn panda_restore_todo(&mut self, todo_id: String) {
+        if self.panda.trash_busy { return; }
         let Some(todo) = self.panda.todos.iter().find(|todo| todo.id == todo_id).cloned() else { return };
         thread::spawn(move || {
             let result = client()
@@ -1836,11 +1849,15 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.restore_todo(&todo)));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(updated) => {
+                    if app.panda.selected_todo.as_deref() == Some(todo_id.as_str()) {
+                        app.panda_clear_todo_selection();
+                    }
                     app.panda.todos.retain(|item| item.id != todo_id);
                     if app.panda.todo_filter != "trash" {
                         app.panda.todos.insert(0, updated);
+                        sort_todos_for_display(&mut app.panda.todos, &app.panda.todo_filter);
                     }
                     app.panda.status = "Task restored".into();
                 }
@@ -1858,10 +1875,13 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_todo(&todo)));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(()) => {
+                    if app.panda.selected_todo.as_deref() == Some(todo_id.as_str()) {
+                        app.panda_clear_todo_selection();
+                    }
+                    app.panda.todo_drafts.remove(&todo_id);
                     app.panda.todos.retain(|item| item.id != todo_id);
-                    app.panda.selected_todo = None;
                     app.panda.status = "Task moved to trash".into();
                 }
                 Err(error) => app.panda.status = error.message,
@@ -1874,20 +1894,30 @@ impl super::App {
         if title.is_empty() {
             return;
         }
+        let instance = self.panda.server_url.clone();
+        let connection = CONNECT_GENERATION.load(Ordering::Relaxed);
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
                 .lock()
                 .expect("Panda API lock")
                 .clone()
+                .filter(|api| api.base_url == instance)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.create_todo(&title)));
-            bridge::update(move |app, _| {
+            bridge::update_from_worker(move |app, _| {
+                if app.panda.server_url != instance || CONNECT_GENERATION.load(Ordering::Relaxed) != connection {
+                    return;
+                }
                 app.panda.loading = false;
                 match result {
                     Ok(todo) => {
+                        if !matches!(app.panda.todo_filter.as_str(), "all" | "active") {
+                            return;
+                        }
                         let id = todo.id.clone();
                         app.panda.todos.insert(0, todo);
+                        sort_todos_for_display(&mut app.panda.todos, &app.panda.todo_filter);
                         app.panda_select_todo(id);
                         app.panda.status = "Task added".into();
                     }
@@ -1907,22 +1937,20 @@ impl super::App {
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_todo_completed(&todo, completed)));
-            bridge::update(move |app, _| match result {
+            bridge::update_from_worker(move |app, _| match result {
                 Ok(updated) => {
-                    let filtered_out = (app.panda.todo_filter == "inbox" && updated.status == "completed")
+                    let filtered_out = (matches!(app.panda.todo_filter.as_str(), "inbox" | "today" | "upcoming")
+                        && updated.status == "completed")
                         || (app.panda.todo_filter == "completed" && updated.status != "completed")
                         || updated.is_deleted;
                     if filtered_out {
-                        app.panda.todos.retain(|item| item.id != todo_id);
                         if app.panda.selected_todo.as_deref() == Some(todo_id.as_str()) {
-                            app.panda.selected_todo = None;
-                            app.panda.todo_title_draft.clear();
-                            app.panda.todo_note_draft.clear();
-                            app.panda.todo_due_date_draft.clear();
-                            app.panda.todo_priority_draft = "0".into();
+                            app.panda_clear_todo_selection();
                         }
+                        app.panda.todos.retain(|item| item.id != todo_id);
                     } else if let Some(item) = app.panda.todos.iter_mut().find(|item| item.id == todo_id) {
                         *item = updated;
+                        sort_todos_for_display(&mut app.panda.todos, &app.panda.todo_filter);
                     }
                     app.panda.status = "Task updated".into();
                 }
@@ -1931,130 +1959,21 @@ impl super::App {
         });
     }
 
-    pub fn panda_select_todo(&mut self, todo_id: String) {
-        let Some(todo) = self.panda.todos.iter().find(|todo| todo.id == todo_id) else { return };
-        self.panda.selected_todo = Some(todo.id.clone());
-        self.panda.todo_title_draft = todo.title.clone();
-        self.panda.todo_note_draft = todo.note.clone();
-        self.panda.todo_due_date_draft = todo.due_date.clone().unwrap_or_default();
-        self.panda.todo_priority_draft = todo.priority.to_string();
-        self.panda.todo_linked_memo_draft = todo.linked_memo_id.clone();
-    }
-
-    pub fn panda_edit_todo_title(&mut self, value: String) {
-        self.panda.todo_title_draft = value;
-    }
-    pub fn panda_edit_todo_note(&mut self, value: String) {
-        self.panda.todo_note_draft = value;
-    }
-    pub fn panda_edit_todo_due_date(&mut self, value: String) {
-        self.panda.todo_due_date_draft = value;
-    }
-    pub fn panda_edit_todo_priority(&mut self, value: String) {
-        self.panda.todo_priority_draft = value;
-    }
-    pub fn panda_edit_todo_linked_memo(&mut self, value: String) {
-        self.panda.todo_linked_memo_draft = (!value.is_empty()).then_some(value);
-    }
-
-    pub fn panda_save_selected_todo(&mut self) {
-        self.panda_save_todo(
-            self.panda.todo_title_draft.clone(),
-            self.panda.todo_note_draft.clone(),
-            self.panda.todo_due_date_draft.clone(),
-            self.panda.todo_priority_draft.clone(),
-        );
-    }
-
-    pub fn panda_save_todo(&mut self, title: String, note: String, due_date: String, priority: String) {
-        let Some(todo) = self.panda.selected_todo.as_ref().and_then(|id| self.panda.todos.iter().find(|todo| &todo.id == id)).cloned()
-        else {
-            return;
-        };
-        let title = title.trim().to_string();
-        if title.is_empty() {
-            self.panda.status = "Task title cannot be empty".into();
-            return;
-        }
-        let due_date = (!due_date.trim().is_empty()).then(|| due_date.trim().to_string());
-        let priority = priority.trim().parse::<i64>().unwrap_or(todo.priority).clamp(0, 3);
-        let linked_memo_id = self.panda.todo_linked_memo_draft.clone();
-        thread::spawn(move || {
-            let result = client()
-                .lock()
-                .expect("Panda API lock")
-                .clone()
-                .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
-                .and_then(|api| {
-                    runtime().block_on(api.update_todo(&todo, &title, &note, due_date.as_deref(), priority, linked_memo_id.as_deref()))
-                });
-            bridge::update(move |app, _| match result {
-                Ok(updated) => {
-                    if let Some(item) = app.panda.todos.iter_mut().find(|item| item.id == updated.id) {
-                        *item = updated.clone();
-                    }
-                    if app.panda.selected_todo.as_deref() == Some(updated.id.as_str()) {
-                        app.panda.todo_title_draft = updated.title;
-                        app.panda.todo_note_draft = updated.note;
-                        app.panda.todo_due_date_draft = updated.due_date.unwrap_or_default();
-                        app.panda.todo_priority_draft = updated.priority.to_string();
-                        app.panda.todo_linked_memo_draft = updated.linked_memo_id;
-                    }
-                    app.panda.status = "Task saved".into();
-                }
-                Err(error) => app.panda.status = error.message,
-            });
-        });
-    }
-
     pub fn panda_open_memo(&mut self, memo_id: String) {
-        self.panda.loading = true;
-        thread::spawn(move || {
-            let result = client()
-                .lock()
-                .expect("Panda API lock")
-                .clone()
-                .ok_or_else(|| "Connect to Panda Server first".to_string())
-                .and_then(|api| runtime().block_on(async { api.open_memo(&memo_id).await.map_err(|e| e.message) }));
-            let recovered = result.as_ref().ok().and_then(|memo| {
-                draft_path(&memo.id)
-                    .and_then(|path| std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<LocalDraft>(&bytes).ok()))
-            });
-            bridge::update(move |app, _| {
-                app.panda.loading = false;
-                match result {
-                    Ok(memo) => {
-                        app.panda.saved_text = memo.markdown.clone();
-                        app.panda.saved_title = memo.title.clone().unwrap_or_default();
-                        app.panda.draft_title = app.panda.saved_title.clone();
-                        let draft = recovered
-                            .filter(|draft| draft.markdown != memo.markdown || draft.title != memo.title.clone().unwrap_or_default());
-                        app.panda.draft_markdown = draft.as_ref().map_or_else(|| memo.markdown.clone(), |draft| draft.markdown.clone());
-                        if let Some(draft) = &draft {
-                            app.panda.draft_title = draft.title.clone();
-                        }
-                        app.panda.active = Some(memo);
-                        app.panda.saving = false;
-                        app.panda.conflict = false;
-                        if app.panda.draft_markdown != app.panda.saved_text || app.panda.draft_title != app.panda.saved_title {
-                            app.panda.status = "Recovered a local draft".into();
-                            app.panda_edit();
-                        } else {
-                            app.panda.status = "Connected".into();
-                        }
-                    }
-                    Err(error) => app.panda.status = error,
-                }
-            });
-        });
+        self.panda_open_cached_memo(memo_id, false);
     }
 
     pub fn panda_create_memo(&mut self) {
+        self.panda_create_memo_in(None);
+    }
+
+    pub(super) fn panda_create_memo_in(&mut self, target_notebook: Option<String>) {
         self.panda.trash = false;
         self.panda.pinned_only = false;
         self.panda.archived_only = false;
         self.panda.selected_tag = None;
-        let notebook_id = self.panda.selected_notebook.clone().or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
+        let notebook_id = target_notebook.or_else(|| self.panda.selected_notebook.clone())
+            .or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
         let Some(notebook_id) = notebook_id else {
             self.panda.status = "Create a notebook on Panda Server first".into();
             return;
@@ -2066,7 +1985,7 @@ impl super::App {
                     |api| runtime().block_on(async { api.create_memo(&notebook_id, "Untitled", "").await.map_err(|e| e.message) }),
                 );
             match result {
-                Ok(memo) => bridge::update(move |app, _| {
+                Ok(memo) => bridge::update_from_worker(move |app, _| {
                     app.panda.loading = false;
                     app.panda.status = "Connected".into();
                     app.panda.saved_text.clear();
@@ -2087,10 +2006,12 @@ impl super::App {
                         is_archived: false,
                         is_deleted: false,
                     };
-                    app.panda.memos.insert(0, row);
+                    if app.panda.selected_notebook.as_ref().is_none_or(|selected| *selected == row.notebook_id) {
+                        app.panda.memos.insert(0, row);
+                    }
                     app.panda.active = Some(memo);
                 }),
-                Err(error) => bridge::update(move |app, _| {
+                Err(error) => bridge::update_from_worker(move |app, _| {
                     app.panda.loading = false;
                     app.panda.status = error;
                 }),
@@ -2098,101 +2019,107 @@ impl super::App {
         });
     }
 
-    pub fn panda_quick_capture(&mut self, raw_title: String, markdown: String) {
-        let title = if raw_title.trim().is_empty() { "Quick Capture".to_string() } else { raw_title.trim().to_string() };
-        if markdown.trim().is_empty() {
-            self.panda.status = "Write something before capturing".into();
-            return;
-        }
-        let notebook_id = self.panda.selected_notebook.clone().or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
-        let Some(notebook_id) = notebook_id else {
-            self.panda.status = "Create a notebook on Panda Server first".into();
-            return;
-        };
-        self.panda.loading = true;
-        thread::spawn(move || {
-            let result = client()
-                .lock()
-                .expect("Panda API lock")
-                .clone()
-                .ok_or_else(|| "Connect to Panda Server first".to_string())
-                .and_then(|api| runtime().block_on(api.create_memo(&notebook_id, &title, &markdown)).map_err(|error| error.message));
-            bridge::update(move |app, _| {
-                app.panda.loading = false;
-                match result {
-                    Ok(memo) => {
-                        app.panda.memos.retain(|item| item.id != memo.id);
-                        app.panda.memos.insert(
-                            0,
-                            MemoRecord {
-                                id: memo.id,
-                                title: memo.title,
-                                excerpt: memo_excerpt(&memo.markdown),
-                                updated_at: String::new(),
-                                notebook_id: memo.notebook_id,
-                                tags: memo.tags,
-                                revision: memo.revision,
-                                content_hash: memo.content_hash,
-                                etag: memo.etag,
-                                is_pinned: false,
-                                is_archived: false,
-                                is_deleted: false,
-                            },
-                        );
-                        app.panda.status = "Quick capture saved".into();
-                    }
-                    Err(error) => app.panda.status = error,
-                }
-            });
-        });
+    pub fn panda_has_unsaved_note(&self) -> bool {
+        self.panda.active.is_some()
+            && (self.panda.draft_markdown != self.panda.saved_text || self.panda.draft_title != self.panda.saved_title)
+    }
+
+    pub fn panda_has_local_draft(&self) -> bool {
+        self.panda.local_revision == Some(self.panda.draft_revision)
     }
 
     pub fn panda_edit(&mut self) {
-        let markdown = self.panda.draft_markdown.clone();
-        let title = self.panda.draft_title.clone();
-        if markdown == self.panda.saved_text && title == self.panda.saved_title {
+        let Some(note) = self.panda.active.as_ref() else { return };
+        let id = note.id.clone();
+        self.panda.draft_revision = self.panda.draft_revision.wrapping_add(1);
+        self.panda.save_error = None;
+        let revision = self.panda.draft_revision;
+        let draft = LocalDraft {
+            title: self.panda.draft_title.clone(),
+            markdown: self.panda.draft_markdown.clone(),
+            base_etag: Some(note.etag.clone()),
+        };
+        let url = self.panda.server_url.clone();
+        self.panda.drafts_pending.insert(id.clone(), (revision, draft.clone()));
+        let sender = self.panda.draft_worker.get_or_insert_with(super::panda_drafts::start);
+        if sender.send(super::panda_drafts::Job::Write { url, id, revision, draft }).is_err() {
+            self.panda.save_error = Some("The local draft writer stopped".into());
+        }
+    }
+
+    pub(super) fn panda_draft_written(&mut self, id: &str, revision: u64, result: Result<(), String>) {
+        if result.is_ok() && self.panda.drafts_pending.get(id).is_some_and(|(pending, _)| *pending == revision) {
+            self.panda.drafts_pending.remove(id);
+        }
+        if self.panda.active.as_ref().is_none_or(|memo| memo.id != id) || self.panda.draft_revision != revision {
             return;
         }
-        let memo_id = self.panda.active.as_ref().map(|memo| memo.id.clone());
-        let active_id = memo_id.clone();
-        self.panda.status = "Unsaved changes".into();
-        thread::spawn(move || {
-            thread::sleep(std::time::Duration::from_millis(650));
-            if let Some(path) = memo_id.as_deref().and_then(draft_path) {
-                let write = (|| {
-                    let parent = path.parent().ok_or_else(|| std::io::Error::other("draft has no parent folder"))?;
-                    std::fs::create_dir_all(parent)?;
-                    let temp = path.with_extension("json.tmp");
-                    let draft = LocalDraft { title: title.clone(), markdown: markdown.clone() };
-                    std::fs::write(&temp, serde_json::to_vec(&draft).map_err(std::io::Error::other)?)?;
-                    if path.exists() {
-                        std::fs::remove_file(&path)?;
-                    }
-                    std::fs::rename(temp, path)
-                })();
-                if let Err(error) = write {
-                    bridge::update(move |app, _| app.panda.status = format!("Local draft write failed: {error}"));
-                    return;
-                }
+        match result {
+            Ok(()) => {
+                self.panda.local_revision = Some(revision);
+                self.panda_autosave();
             }
-            bridge::update(move |app, _| {
-                if app.panda.draft_markdown == markdown
-                    && app.panda.draft_title == title
-                    && app.panda.active.as_ref().map(|memo| memo.id.as_str()) == active_id.as_deref()
-                {
-                    app.panda_autosave();
+            Err(error) => self.panda.save_error = Some(format!("Could not save the local draft: {error}")),
+        }
+    }
+
+    pub(super) fn panda_flush_before_quit(&mut self) -> bool {
+        self.panda_sync_from_editor();
+        let revision = self.panda.draft_revision;
+        if self.panda.close_ready == Some(revision) {
+            return false;
+        }
+        let Some(sender) = &self.panda.draft_worker else { return false };
+        if !self.panda.closing_note {
+            self.panda.closing_note = true;
+            if sender.send(super::panda_drafts::Job::Flush(revision)).is_err() {
+                self.panda.closing_note = false;
+                self.panda.save_error = Some("The local draft writer stopped".into());
+            }
+        }
+        true
+    }
+
+    pub(super) fn panda_drafts_flushed(&mut self, revision: u64, result: Result<(), String>, tx: &mut super::fx::Tx) {
+        self.panda.closing_note = false;
+        if let Err(error) = result {
+            self.panda.save_error = Some(format!("Could not save the local draft: {error}"));
+            return;
+        }
+        if self.panda.draft_revision != revision {
+            self.quit(tx);
+            return;
+        }
+        self.panda.close_ready = Some(revision);
+        self.panda_autosave();
+        if !self.panda.saving {
+            self.quit(tx);
+            return;
+        }
+        // Give the server a brief chance to acknowledge. The draft is already on disk.
+        thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_secs(2));
+            bridge::update_from_worker(move |app, tx| {
+                if app.panda.close_ready == Some(revision) {
+                    if app.panda.draft_revision != revision {
+                        app.panda.close_ready = None;
+                    }
+                    app.quit(tx);
                 }
             });
         });
     }
 
+
     pub fn panda_autosave(&mut self) {
-        let Some(active) = self.panda.active.clone() else { return };
-        let markdown = self.panda.draft_markdown.clone();
-        let title = self.panda.draft_title.clone();
-        if (markdown == self.panda.saved_text && title == self.panda.saved_title) || self.panda.saving {
+        if !self.panda.connected || self.panda.saving || self.panda.conflict || !self.panda_has_unsaved_note() {
             return;
         }
+        let Some(active) = self.panda.active.clone() else { return };
+        let url = self.panda.server_url.clone();
+        let generation = CONNECT_GENERATION.load(Ordering::Relaxed);
+        let markdown = self.panda.draft_markdown.clone();
+        let title = self.panda.draft_title.clone();
         self.panda.saving = true;
         self.panda.status = "Saving".into();
         thread::spawn(move || {
@@ -2200,18 +2127,28 @@ impl super::App {
                 .lock()
                 .expect("Panda API lock")
                 .clone()
+                .filter(|api| api.base_url == url)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.save_memo(&active, &title, &markdown)));
-            match result {
-                Ok(ack) => bridge::update(move |app, _| app.panda_saved(&active.id, title, markdown, ack)),
-                Err(error) if error.revision_conflict => {
-                    bridge::update(move |app, _| app.panda_conflict(&active.id, markdown, error.message))
+            bridge::update_from_worker(move |app, tx| {
+                if CONNECT_GENERATION.load(Ordering::Relaxed) != generation
+                    || app.panda.active.as_ref().is_none_or(|note| note.id != active.id)
+                {
+                    return;
                 }
-                Err(error) => bridge::update(move |app, _| {
+                match result {
+                    Ok(ack) => app.panda_saved(&active.id, title, markdown, ack),
+                    Err(error) => {
                     app.panda.saving = false;
-                    app.panda.status = error.message;
-                }),
-            }
+                        app.panda.conflict = error.revision_conflict;
+                        app.panda.status = error.message.clone();
+                        app.panda.save_error = Some(error.message);
+                    }
+                }
+                if !app.panda.saving && app.panda.close_ready == Some(app.panda.draft_revision) {
+                    app.quit(tx);
+                }
+            });
         });
     }
 
@@ -2220,60 +2157,69 @@ impl super::App {
         if active.id != memo_id {
             return;
         }
+        let draft = LocalDraft { title: title.clone(), markdown: markdown.clone(), base_etag: Some(active.etag.clone()) };
         active.etag = ack.etag;
         active.revision = ack.revision;
         active.content_hash = ack.content_hash;
         active.title = Some(title.clone());
+        active.markdown.clone_from(&markdown);
         if ack.lease_id.is_some() {
             active.lease_id = ack.lease_id;
         }
         self.panda.saved_text = markdown;
         self.panda.saved_title = title;
+        if let Some(doc) = self.ed.docs.iter_mut().find(|doc| Some(doc.id) == self.panda.editor_doc_id) {
+            if doc.buf.text() == self.panda.saved_text {
+                doc.buf.mark_saved(doc.buf.version(), None);
+            }
+        }
         if let Some(row) = self.panda.memos.iter_mut().find(|row| row.id == memo_id) {
-            row.title = Some(self.panda.saved_title.clone());
-            row.excerpt = memo_excerpt(&self.panda.saved_text);
-            row.etag = active.etag.clone();
-            row.revision = active.revision;
-            row.content_hash = active.content_hash.clone();
+            cache::update_note_summary(row, active);
         }
-        self.panda.saving = false;
-        self.panda.status = "Saved".into();
-        if let Some(path) = draft_path(memo_id) {
-            thread::spawn(move || {
-                let _ = std::fs::remove_file(path);
-            });
+        self.panda.snapshot_edit = self.panda.snapshot_edit.wrapping_add(1);
+        if let Some(snapshot) = &mut self.panda.snapshot {
+            snapshot.acknowledge_note(active);
         }
-        if self.panda.draft_markdown != self.panda.saved_text || self.panda.draft_title != self.panda.saved_title {
-            self.panda_autosave();
+        let url = self.panda.server_url.clone();
+        let note = active.clone();
+        let has_pending_changes = self.panda.draft_markdown != self.panda.saved_text || self.panda.draft_title != self.panda.saved_title;
+        if self.panda.drafts_pending.get(memo_id).is_some_and(|(_, pending)| *pending == draft) {
+            self.panda.drafts_pending.remove(memo_id);
         }
-    }
-
-    fn panda_conflict(&mut self, memo_id: &str, markdown: String, error: String) {
-        self.panda.saving = false;
-        self.panda.conflict = true;
-        self.panda.status = format!("Server revision changed. Local draft kept. {error}");
-        let Some(active) = self.panda.active.clone() else { return };
-        if active.id != memo_id {
-            return;
+        if let Some(sender) = &self.panda.draft_worker {
+            let _ = sender.send(super::panda_drafts::Job::Clear { url: url.clone(), id: memo_id.to_owned(), draft });
         }
-        let title = format!("{} (Conflict)", self.panda.draft_title);
         thread::spawn(move || {
-            let result =
-                client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
-                    |api| {
-                        runtime().block_on(async { api.create_memo(&active.notebook_id, &title, &markdown).await.map_err(|e| e.message) })
-                    },
-                );
-            if let Err(error) = result {
-                bridge::update(move |app, _| app.panda.status = format!("Local draft kept. Conflict copy failed: {error}"));
+            if let Err(error) = cache::save_acknowledged_note(&url, &note) {
+                eprintln!("Could not update the offline note: {error}");
             }
         });
+        self.panda.saving = false;
+        self.panda.save_error = None;
+        self.panda.status = "Saved".into();
+        if has_pending_changes {
+            self.panda_edit();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_links_keep_the_configured_api_prefix() {
+        let base = "https://panda.example/panda/api/v1";
+        for reference in [
+            "/api/v1/resources/abc-123/blob",
+            "https://panda.example/api/v1/resources/abc-123/blob",
+            "https://panda.example/panda/api/v1/resources/abc-123/blob",
+        ] {
+            assert_eq!(resource_blob_url(base, reference).unwrap().as_str(), "https://panda.example/panda/api/v1/resources/abc-123/blob");
+        }
+        assert!(resource_blob_url(base, "https://other.example/api/v1/resources/abc-123/blob").is_none());
+        assert!(resource_blob_url(base, "/api/v1/resources/a/b/blob").is_none());
+    }
 
     #[test]
     fn parses_panda_sync_api_fixtures() {

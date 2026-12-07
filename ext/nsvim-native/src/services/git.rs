@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Sender, channel};
 
@@ -105,7 +105,7 @@ pub fn start(root: PathBuf, out: Out) -> Sender<Job> {
 fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     // `--no-optional-locks`: `git status` would otherwise take the index lock to refresh it, and
     // a commit the user runs at that moment fails with "index.lock: File exists".
-    let out = Command::new("git").arg("--no-optional-locks").arg("-C").arg(root).args(args).output().ok()?;
+    let out = super::cmd::command("git").arg("--no-optional-locks").arg("-C").arg(root).args(args).output().ok()?;
     out.status.success().then_some(out.stdout)
 }
 
@@ -189,7 +189,7 @@ pub fn blame_for(path: &Path, text: &str) -> Option<Vec<BlameLine>> {
     use std::io::Write;
     let dir = path.parent()?;
     let name = path.file_name()?;
-    let mut child = Command::new("git")
+    let mut child = super::cmd::command("git")
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(dir)
@@ -350,7 +350,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let run = |args: &[&str]| {
-            let ok = Command::new("git")
+            let ok = crate::services::cmd::command("git")
                 .arg("-C")
                 .arg(root)
                 .args(["-c", "user.name=Ada Lovelace", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false"])

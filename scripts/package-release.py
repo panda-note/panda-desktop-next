@@ -74,6 +74,7 @@ def interface(nsh_dir, stage, version):
     app = json.loads((stage / "app.json").read_text()) if (stage / "app.json").is_file() else {}
     app["id"] = APP_ID
     app["name"] = APP_NAME
+    app["schemes"] = APP.get("schemes", [])
     (stage / "app.json").write_text(json.dumps(app, separators=(",", ":")))
     config = updater_config(version)
     if config:
@@ -84,15 +85,8 @@ def interface(nsh_dir, stage, version):
 def desktop_entry():
     """The Linux desktop entry, with the same changes as the first-run setup makes."""
     text = (ROOT / "assets/editor.desktop").read_text()
-    for old, new in (
-        ("Exec=editor %F", "Exec=nsvim %F"),
-        ("Name=editor", f"Name={APP_NAME}"),
-        ("Icon=editor", "Icon=nsvim"),
-        ("StartupWMClass=editor", f"StartupWMClass={APP_ID}"),
-    ):
-        if old not in text:
-            raise SystemExit(f"assets/editor.desktop has no line {old!r}")
-        text = text.replace(old, new)
+    for key, value in (("Exec", "nsvim %U"), ("Name", APP_NAME), ("Icon", "nsvim"), ("StartupWMClass", APP_ID)):
+        text = re.sub(rf"^{key}=.*$", f"{key}={value}", text, flags=re.MULTILINE)
     return text
 
 
@@ -164,6 +158,9 @@ def macos_app(stage, binary, nsh_dir, version):
                 "CFBundleExecutable": "nsvim",
                 "CFBundleIconFile": "nsvim.icns",
                 "CFBundlePackageType": "APPL",
+                "CFBundleURLTypes": [
+                    {"CFBundleURLName": APP_ID, "CFBundleURLSchemes": APP["schemes"]}
+                ] if APP.get("schemes") else [],
                 "CFBundleShortVersionString": version,
                 "CFBundleVersion": version.split("-")[0],
                 "LSMinimumSystemVersion": MACOS_MINIMUM,
@@ -231,20 +228,24 @@ def package(binary, tui_binary, nsh_dir, output, version, target):
             (stage / "packaging/nsvim.desktop").write_text(desktop_entry())
             shutil.copy2(ROOT / "assets/editor.svg", stage / "packaging/nsvim.svg")
         else:
-            shutil.copy2(binary, stage / "nsvim.exe")
-            # The terminal editor: a console program, because nsvim.exe gets no console.
+            shutil.copy2(binary, stage / "panda.exe")
             if tui_binary is None:
-                raise SystemExit("Windows needs --tui-binary, the release build of nsvim-tui.exe")
-            shutil.copy2(tui_binary, stage / "nsvim-tui.exe")
+                raise SystemExit("Windows needs --tui-binary, the release build of panda-tui.exe")
+            shutil.copy2(tui_binary, stage / "panda-tui.exe")
             interface(nsh_dir, stage / "nsh", version)
-            # The window, taskbar and Alt+Tab icon: the runner reads nsh\icon.ico.
-            shutil.copy2(ROOT / "assets/nsvim.ico", stage / "nsh/icon.ico")
-            # The executable's own icon, which Explorer and the Start menu shortcut show.
+            # Panda Note icon (same bytes as assets/nsvim.ico). Runner reads nsh\icon.ico for
+            # the window / taskbar / Alt+Tab image; PE resources cover Explorer shortcuts.
+            ico = ROOT / "assets/app-icon.ico"
+            if not ico.is_file():
+                ico = ROOT / "assets/nsvim.ico"
+            shutil.copy2(ico, stage / "nsh/icon.ico")
             if sys.platform == "win32":
-                windows_icon(stage / "nsvim.exe", ROOT / "assets/nsvim.ico")
-                windows_icon(stage / "nsvim-tui.exe", ROOT / "assets/nsvim.ico")
+                windows_icon(stage / "panda.exe", ico)
+                windows_icon(stage / "panda-tui.exe", ico)
         for name in ("LICENSE", "README.md"):
             shutil.copy2(ROOT / name, stage / name)
+        (stage / "LICENSES").mkdir()
+        shutil.copy2(ROOT / "assets/fonts/ibm-plex-sans/license.txt", stage / "LICENSES/IBM-Plex-Sans.txt")
         write(archive, stage)
         if updater_config(version):
             root, keep = updater_layout(platform)
@@ -261,8 +262,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--binary", type=Path, required=True, help="the release build of nsvim")
-    parser.add_argument("--tui-binary", type=Path, help="the release build of nsvim-tui (Windows only)")
+    parser.add_argument("--binary", type=Path, required=True, help="the release build of panda")
+    parser.add_argument("--tui-binary", type=Path, help="the release build of panda-tui (Windows only)")
     parser.add_argument("--nsh", type=Path, required=True, help="the output folder of `nsh build --release`")
     parser.add_argument("--output", type=Path, default=Path("dist"))
     args = parser.parse_args()

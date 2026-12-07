@@ -44,11 +44,20 @@ pub const COMMANDS: &[Command] = &[
     cmd("Open project…", "project", "o", "", "Mod O"),
     cmd("Open folder…", "folder", "O", "", ""),
     cmd("Toggle file tree", "tree", "e", "", "Mod B"),
-    cmd("Find in project…", "grep", "/", "", "Mod ⇧ F"),
+    cmd("Find in project…", "grep", "u f", "", ""),
+    cmd("Search notes…", "search-notes", "/", "", "Mod ⇧ F"),
     cmd("Find in file…", "find-in-file", "y f", "/", "Mod F"),
     cmd("Replace in file…", "replace-in-file", "y s", ":s", "Mod ⌥ F"),
     cmd("Buffers…", "buffers", "b", "", ""),
-    cmd("New file", "new", "n", ":enew", "Mod N"),
+    cmd("New file", "new", "u n", ":enew", ""),
+    cmd("New note", "new-note", "n", "", "Mod N"),
+    cmd("New Todo", "new-todo", "T", "", ""),
+    cmd("Quick Capture…", "capture", "c", "", "Ctrl ⇧ Space"),
+    cmd("Open today's journal", "today-journal", "u j", "", "Mod ⇧ J"),
+    cmd("Preview note", "preview-note", "v", "", ""),
+    cmd("Open note in floating window", "pop-out-note", "u o", "", "Mod ⇧ O"),
+    cmd("Pin the note window", "pin-note-window", "u t", "", ""),
+    cmd("Toggle menu bar", "show-menus", "u m", "", ""),
     cmd("Save", "save", "w", "", "Mod S"),
     cmd("Save all", "save-all", "W", ":wa", ""),
     cmd("Close tab", "close", "q", "", "Mod W"),
@@ -149,6 +158,11 @@ pub fn leader_command(group: Option<char>, key: char) -> Option<&'static Command
     COMMANDS.iter().find(|c| c.leader == path)
 }
 
+/// Only the commands that act on the note or its floating window.
+pub(crate) fn floating_leader_item(group: Option<char>, key: char) -> bool {
+    matches!((group, key), (None, 'o' | 'w' | 'u') | (Some('u'), 't'))
+}
+
 /// `Git: next change` in the Git group is `Next change`.
 fn short_label(label: &str, group: &str) -> String {
     let Some(rest) = label.strip_prefix(group).and_then(|r| r.strip_prefix(": ")) else { return label.to_string() };
@@ -247,6 +261,17 @@ impl App {
             "project" => Action::OpenProject,
             "folder" => return self.choose_folder(tx),
             "new" => Action::NewBuffer,
+            "new-note" => return self.panda_create_memo(),
+            "new-todo" => return self.panda_compose_todo(),
+            "search-notes" | "capture" | "pop-out-note" | "pin-note-window" => return self.panda_queue_ui(id),
+            "preview-note" => return self.panda_queue_ui("preview"),
+            "today-journal" => return self.panda_open_today(),
+            "show-menus" => {
+                self.cfg.ui.show_menus = !self.cfg.ui.show_menus;
+                self.config_changed();
+                self.write_config();
+                return;
+            }
             "save" => return self.save_or_ask(tx),
             "save-all" => return self.save_all_or_ask(tx),
             "tree" => Action::ToggleTree,
@@ -268,7 +293,15 @@ impl App {
             "line" => return self.open_go_to_line(),
             "symbols" => return self.open_symbols(),
             "back" | "forward" => return self.jump_list(id == "forward", tx),
-            "cut" | "copy" | "paste" | "all" | "definition" | "references" | "rename" | "actions" => return self.menu_pick(id, tx),
+            "copy" => {
+                let had_selection = self.selection_chars().is_some();
+                self.menu_pick(id, tx);
+                if had_selection && self.is_vim() {
+                    editor::vim::handle_key(&mut self.ed, editor::editor::KeyInput::plain(editor::editor::KeyCode::Esc));
+                }
+                return;
+            }
+            "cut" | "paste" | "all" | "definition" | "references" | "rename" | "actions" => return self.menu_pick(id, tx),
             "wrap" => Action::SetOption("wrap".into(), (!self.cfg.editor.wrap).to_string()),
             "keys" => Action::KeyList(String::new()),
             "outside" => {

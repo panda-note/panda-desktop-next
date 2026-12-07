@@ -267,7 +267,7 @@ fn bytecount_lines(bytes: &[u8]) -> usize {
 
 /// Writes `bytes` to a temporary file beside `path`, then renames it over `path`, so a crash
 /// mid-write never leaves half a file. Keeps the old file's permissions.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

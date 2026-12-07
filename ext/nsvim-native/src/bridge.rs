@@ -8,12 +8,14 @@
 //!   engine thread, through `Session::update`, then the listeners hear what changed.
 //!
 //! A TSX call into a module runs outside the reactive runtime, so it cannot read the session.
-//! Listeners and commands therefore live here, in plain thread-local cells, and the session
-//! takes them on its next poll. Each engine thread has one session.
+//! Listeners and same-thread commands live in a thread-local cell. Worker threads (Panda HTTP,
+//! etc.) must use [`update_from_worker`] / [`send_from_worker`], which queue onto a shared
+//! channel the engine drains on the next wake. Each engine thread has one session.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
@@ -50,6 +52,9 @@ where
 /// A change that TSX asks for. It runs on the engine thread with the session.
 pub type Command = Box<dyn FnOnce(Session)>;
 
+/// A change posted from a worker thread. Must be `Send` so it can cross to the engine.
+type RemoteCommand = Box<dyn FnOnce(Session) + Send>;
+
 #[derive(Default)]
 struct Bridge {
     next: u64,
@@ -62,12 +67,39 @@ struct Bridge {
     wake: Option<Rc<dyn Fn()>>,
 }
 
+struct RemoteBridge {
+    commands: VecDeque<RemoteCommand>,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Default for RemoteBridge {
+    fn default() -> Self {
+        Self { commands: VecDeque::new(), wake: None }
+    }
+}
+
 thread_local! {
     static BRIDGE: RefCell<Bridge> = RefCell::new(Bridge::default());
 }
 
+fn remote() -> &'static Mutex<RemoteBridge> {
+    static REMOTE: OnceLock<Mutex<RemoteBridge>> = OnceLock::new();
+    REMOTE.get_or_init(|| Mutex::new(RemoteBridge::default()))
+}
+
 fn wake() {
     if let Some(w) = BRIDGE.with(|b| b.borrow().wake.clone()) {
+        w();
+        return;
+    }
+    // Worker threads have no TLS wake; use the shared one registered in `set_wake`.
+    if let Some(w) = remote().lock().expect("bridge remote").wake.clone() {
+        w();
+    }
+}
+
+fn wake_remote() {
+    if let Some(w) = remote().lock().expect("bridge remote").wake.clone() {
         w();
     }
 }
@@ -96,25 +128,45 @@ where
     })
 }
 
-/// Queues `command` for the session and wakes it.
+/// Queues `command` for the session and wakes it. Engine / TSX thread only.
 pub fn send(command: impl FnOnce(Session) + 'static) {
     BRIDGE.with(|b| b.borrow_mut().commands.push_back(Box::new(command)));
     wake();
 }
 
-/// `send` for a change of the app through `Session::update`.
+/// `send` for a change of the app through `Session::update`. Engine / TSX thread only.
 pub fn update(f: impl FnOnce(&mut App, &mut crate::app::fx::Tx) + 'static) {
     send(move |s| s.update(f));
 }
 
-/// Sets what wakes the session's task. `Session::start` calls it.
-pub(crate) fn set_wake(w: impl Fn() + 'static) {
-    BRIDGE.with(|b| b.borrow_mut().wake = Some(Rc::new(w)));
+/// Queues a session command from a worker thread onto the engine.
+pub fn send_from_worker(command: impl FnOnce(Session) + Send + 'static) {
+    remote().lock().expect("bridge remote").commands.push_back(Box::new(command));
+    wake_remote();
+}
+
+/// Like [`update`], but safe to call from `thread::spawn` / HTTP workers.
+pub fn update_from_worker(f: impl FnOnce(&mut App, &mut crate::app::fx::Tx) + Send + 'static) {
+    send_from_worker(move |s| s.update(f));
+}
+
+/// Sets what wakes the session's task. `Session::start` calls it on the engine thread.
+pub(crate) fn set_wake(w: impl Fn() + Send + Sync + 'static) {
+    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(w);
+    remote().lock().expect("bridge remote").wake = Some(Arc::clone(&wake));
+    BRIDGE.with(|b| {
+        b.borrow_mut().wake = Some(Rc::new(move || wake()));
+    });
 }
 
 /// Runs the queued commands, in order. The session's task calls it before each poll.
 pub(crate) fn run_commands(s: Session) {
     while let Some(c) = BRIDGE.with(|b| b.borrow_mut().commands.pop_front()) {
+        c(s);
+    }
+    loop {
+        let next = remote().lock().expect("bridge remote").commands.pop_front();
+        let Some(c) = next else { break };
         c(s);
     }
 }

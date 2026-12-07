@@ -80,7 +80,7 @@ fn settings_shows_its_sections_and_rows() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
     f.keys(":Settings\n");
     f.ui.wait_for("text:Appearance").unwrap();
-    f.ui.wait_for("text:/Keys & mouse/").unwrap();
+    f.ui.wait_for("text:Advanced").unwrap();
     f.keys("J");
     f.ui.wait_for("text:/JetBrains Mono/").unwrap();
 }
@@ -172,21 +172,26 @@ fn tree_keys_move_open_and_close() {
     assert!(f.read(|a| !a.tree.open.contains("src") && !a.tree.focus));
 }
 
-/// Settings: J, K, Tab, Shift+Tab and 1 to 5 pick a section. j and k move. h, l, Enter and
+/// Settings: J, K, Tab, Shift+Tab and 1–3 pick a section. j and k move. h, l, Enter and
 /// Space change.
 #[test]
 fn settings_keys_pick_sections_and_change_rows() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
     let section = |f: &Flow| f.read(|a| a.settings.as_ref().map(|s| s.section));
     f.keys(":Settings\nJ");
-    assert_eq!(section(&f), Some(Section::Font));
+    assert_eq!(section(&f), Some(Section::Editor));
     f.keys("K");
     f.press("tab");
     f.press("shift+tab");
     assert_eq!(section(&f), Some(Section::Appearance));
-    f.keys("3l");
+    // Section 2 is Editor; after Editing rows, Display's numbers is reached via j's.
+    f.keys("2");
+    assert_eq!(section(&f), Some(Section::Editor));
+    // Skip Editing (map, leader, auto_close) to Display → numbers.
+    f.keys("jjjl");
     assert_eq!(f.read(|a| a.cfg.editor.numbers.clone()), "relative");
-    f.keys("hj\n");
+    // h restores numbers; jjj reaches cursor (past wrap + cursorline); Enter cycles shape.
+    f.keys("hjjj\n");
     assert_eq!(f.read(|a| (a.cfg.editor.numbers.clone(), a.cfg.editor.cursor.clone())), ("hybrid".into(), "bar".into()));
     // Space is the leader: it changes no option, and no menu opens over Settings.
     f.keys(" ");

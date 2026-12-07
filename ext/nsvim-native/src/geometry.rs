@@ -31,12 +31,7 @@ pub fn row_height(app: &App) -> f32 {
     (app.cfg.font.size * app.cfg.font.line_height).round().max(app.cfg.font.size + 2.0)
 }
 
-/// Gutter width in chars: 2 for signs, then numbers right-aligned with 2 chars after them.
+/// Gutter width of the active document, in columns.
 pub fn gutter_cols(app: &App) -> usize {
-    if app.cfg.editor.numbers == "off" {
-        return 2;
-    }
-    let lines = if app.ed.has_doc() { app.ed.buf().line_count() } else { 1 };
-    let digits = lines.to_string().len().max(3);
-    2 + digits + 1 + 2
+    crate::model::gutter_cols(&app.ed, &app.cfg.editor.numbers)
 }

@@ -51,6 +51,7 @@ pub struct Session {
     owner: Owner,
     /// The editor's window, once its content is made (`attach`).
     win: Stored<Option<WindowRef>>,
+    pub(crate) menus: crate::ui::native_menu::ContextMenus,
     /// What the text area shows.
     pub frame: Memo<Frame>,
     /// The code font, from config.toml.
@@ -88,6 +89,7 @@ impl Session {
             wake: stored(None),
             owner: Owner::current(),
             win: stored(None),
+            menus: crate::ui::native_menu::ContextMenus::new(),
             frame,
             font,
             area_at: signal(None),
@@ -123,6 +125,11 @@ impl Session {
     /// Reads the app without subscribing. For listeners and tests.
     pub fn read<R>(&self, f: impl FnOnce(&App) -> R) -> R {
         self.app.with(|a| f(a))
+    }
+
+    /// Runs work under the window so it can outlive the view that started it.
+    pub(crate) fn in_workspace(&self, f: impl FnOnce()) {
+        self.owner.run(f);
     }
 
     /// Changes the app, tells the views, then carries out what the app asked of the window.
@@ -219,7 +226,19 @@ impl Session {
                     me.update(|a, tx| then(a, Clip(text), tx));
                 });
             }
-            Effect::PopupMenu { menu, x, y, then } => crate::ui::native_menu::native_menu(me, menu, x, y, then),
+            Effect::ReadNotePaste(then) => {
+                use crate::app::fx::PastedContent;
+                spawn(async move {
+                    let text = clipboard_string().await;
+                    let content = if text.is_empty() {
+                        nsh_core::element::clipboard_image().await.map_or(PastedContent::Text(text), |image| PastedContent::Image(image.url))
+                    } else {
+                        PastedContent::Text(text)
+                    };
+                    me.update(|a, tx| then(a, content, tx));
+                });
+            }
+            Effect::PopupMenu { menu, x, y, then } => me.menus.show(me, menu, x, y, then),
             Effect::WakeAfter(delay) => me.wake_after(delay),
             #[cfg(not(target_arch = "wasm32"))]
             Effect::Reveal(path) => {
@@ -248,6 +267,15 @@ impl Session {
                 spawn(async move {
                     let picked = answer.await.map(|p| p.and_then(|v| v.into_iter().next()));
                     me.update(|a, tx| then(a, picked, tx));
+                    crate::exports::refocus_keys();
+                });
+            }
+            Effect::ChooseAttachment(then) => {
+                let dialog = nsh_core::file_dialog::OpenDialog::files().title("Add attachment").button_label("Attach");
+                let answer = nsh_core::element::pick_paths(dialog);
+                spawn(async move {
+                    let picked = answer.await.map(|paths| paths.and_then(|paths| paths.into_iter().next()));
+                    me.update(|app, tx| then(app, picked, tx));
                     crate::exports::refocus_keys();
                 });
             }
@@ -349,8 +377,17 @@ impl Session {
         self.update(|a, tx| {
             a.setup(waker);
             a.check_update_at_start(tx);
+            a.panda_load_workspace_at_start();
         });
         let me = *self;
+        if !crate::terminal() {
+            spawn(async move {
+                loop {
+                    timer(Duration::from_secs(30)).await;
+                    me.update(|app, _| app.panda_sync_tick());
+                }
+            });
+        }
         spawn(async move {
             while wake_rx.recv().await.is_some() {
                 // Many events can come at once. One poll takes them all.
@@ -376,14 +413,16 @@ impl Session {
         self.update(|a, tx| a.key(key, tx));
     }
 
-    /// The text area got a new size, or the font changed: fit the grid to it.
+    /// The text area, font or gutter changed. Fit the grid to it.
     pub fn resize(&self, width: f32, height: f32, cell_w: f32) {
         let cell_h = self.font.with_untracked(|f| f.row_h);
         let gutter = self.read(crate::geometry::gutter_cols) as f32 * cell_w;
         let rows = ((height / cell_h).floor() as usize).max(1);
         let cols = (((width - gutter) / cell_w).floor() as usize).max(10);
         let g = Grid { cell_w, cell_h, rows, cols };
-        if g == self.grid.get_untracked() {
+        if g == self.grid.get_untracked()
+            && self.read(|a| a.m.gutter == gutter && a.m.text[2] == width && a.m.text[3] == height)
+        {
             return;
         }
         batch(|| {

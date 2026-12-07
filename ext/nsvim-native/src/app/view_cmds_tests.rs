@@ -54,13 +54,14 @@ fn zoom_stops_at_8_and_40_points() {
     }
     assert_eq!(a.cfg.font.size, 40.0);
     assert!(a.cfg.ui.size <= 40.0);
-    assert!(a.ed.msg.as_ref().is_some_and(|m| m.text.contains("largest")));
+    assert!(a.ed.msg.is_none());
     a.cfg.font.size = 9.0;
     for _ in 0..3 {
         a.zoom(Zoom::Out);
     }
     assert_eq!(a.cfg.font.size, 8.0);
     assert!(a.cfg.ui.size >= 8.0);
+    assert!(a.ed.msg.is_none());
 }
 
 #[test]

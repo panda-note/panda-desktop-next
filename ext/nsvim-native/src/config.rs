@@ -50,6 +50,7 @@ pub struct FontCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiCfg {
+    pub show_menus: bool,
     /// `editor` (the editor font) or `system` (the system sans).
     pub font: String,
     #[serde(serialize_with = "two_places")]
@@ -80,6 +81,8 @@ pub struct EditorCfg {
     pub ruler: u16,
     pub whitespace: bool,
     pub wrap: bool,
+    /// Wrap the source editor for Panda notes.
+    pub note_wrap: bool,
     pub scrolloff: u16,
 }
 
@@ -139,7 +142,7 @@ pub struct CliCfg {
 
 impl Default for ThemeCfg {
     fn default() -> Self {
-        ThemeCfg { mode: "dark".into(), dark: "dark".into(), light: "light".into() }
+        ThemeCfg { mode: "dark".into(), dark: "panda-bamboo-dark".into(), light: "panda-bamboo".into() }
     }
 }
 
@@ -151,7 +154,7 @@ impl Default for FontCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { font: "editor".into(), size: 12.5, tree_width: 260.0 }
+        UiCfg { show_menus: true, font: "editor".into(), size: 12.5, tree_width: 260.0 }
     }
 }
 
@@ -171,6 +174,7 @@ impl Default for EditorCfg {
             ruler: 100,
             whitespace: false,
             wrap: false,
+            note_wrap: true,
             scrolloff: 8,
         }
     }
@@ -323,7 +327,7 @@ mod tests {
     fn a_partial_file_fills_the_rest_with_defaults() {
         let cfg: Config = toml::from_str("[theme]\nmode = \"omarchy\"\n[font]\nsize = 15.0\n").unwrap();
         assert_eq!(cfg.theme.mode, "omarchy");
-        assert_eq!(cfg.theme.dark, "dark");
+        assert_eq!(cfg.theme.dark, ThemeCfg::default().dark);
         assert_eq!(cfg.font.size, 15.0);
         assert_eq!(cfg.font.family, "JetBrains Mono");
         assert_eq!(cfg.cli, CliCfg::default());

@@ -1,10 +1,11 @@
 {
-  "name": "Panda Desktop Next",
+  "name": "Panda Note",
   "id": "org.panda-note.desktop-next",
-  "version": "0.2.5",
+  "version": "0.2.13",
   "build": 1,
   "nsh": ">=0.7",
   "theme": "theme.json",
+  "schemes": ["panda-note"],
   "updater": { "github": "panda-note/panda-desktop-next" },
   "dependencies": {
     "nsvim-native": { "path": "ext/nsvim-native" }

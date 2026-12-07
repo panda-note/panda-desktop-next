@@ -29,6 +29,8 @@ pub mod palette;
 #[cfg(test)]
 mod palette_tests;
 pub mod panda;
+mod panda_drafts;
+mod panda_menu;
 pub mod panes;
 pub mod picker;
 pub mod project;
@@ -171,6 +173,7 @@ pub struct App {
     pub meta: HashMap<PathBuf, DocMeta>,
     pub tree: Tree,
     pub overlay: Overlay,
+    pub(crate) floating_editor_active: bool,
     /// The Settings buffer, while its tab is open.
     pub settings: Option<Settings>,
     /// Settings shows, over the whole window.
@@ -339,6 +342,7 @@ impl App {
             ed,
             meta: HashMap::new(),
             overlay: Overlay::None,
+            floating_editor_active: false,
             settings: None,
             on_settings: false,
             files: Vec::new(),
@@ -430,10 +434,19 @@ impl App {
         self.check_waiters();
         self.refresh_proposals();
         let title = match (&self.screen, self.on_settings, self.ed.has_doc()) {
-            (Screen::Setup(_), _, _) => "Panda Desktop Next".to_string(),
-            (_, true, _) => "Code editor settings — Panda Desktop Next".into(),
-            (_, _, true) => format!("{}{} — Panda Desktop Next", self.ed.buf().name(), if self.ed.buf().is_dirty() { " [+]" } else { "" }),
-            _ => "Panda Desktop Next".into(),
+            (Screen::Setup(_), _, _) => "Panda Note".to_string(),
+            (_, true, _) => "Settings — Panda Note".into(),
+            (_, _, _) if self.panda.showing_todos => {
+                let title = self.panda.todo_draft.title.trim();
+                if title.is_empty() { "Tasks — Panda Note".into() } else { format!("{title} — Panda Note") }
+            }
+            (_, _, _) if self.panda.active.is_some() => {
+                let title = self.panda.draft_title.trim();
+                if title.is_empty() { "Panda Note".into() } else { format!("{title} — Panda Note") }
+            }
+            (_, _, true) if self.is_panda_doc(self.ed.active) => "Panda Note".into(),
+            (_, _, true) => format!("{}{} — Panda Note", self.ed.buf().name(), if self.ed.buf().is_dirty() { " [+]" } else { "" }),
+            _ => "Panda Note".into(),
         };
         if title != self.title {
             tx.set_title(title.clone());
@@ -703,6 +716,7 @@ impl App {
     /// Applies config.toml's options, then the active file's `.editorconfig` on top.
     pub fn apply_doc_opts(&mut self) {
         let mut opts = self.cfg.opts();
+        opts.wrap = self.soft_wrap();
         (opts.ignorecase, opts.smartcase) = (self.ed.opts.ignorecase, self.ed.opts.smartcase);
         if self.ed.has_doc()
             && let Some(path) = &self.ed.doc().buf.path
@@ -722,6 +736,10 @@ impl App {
             }
         }
         self.ed.opts = opts;
+    }
+
+    pub(super) fn soft_wrap(&self) -> bool {
+        if self.is_panda_doc(self.ed.active) || self.is_todo_doc(self.ed.active) { self.cfg.editor.note_wrap } else { self.cfg.editor.wrap }
     }
 
     /// Re-applies the config to the editor after Settings or `:set` changed it.
@@ -756,6 +774,9 @@ impl App {
 
     /// Writes the session and quits.
     pub fn quit(&mut self, tx: &mut Tx) {
+        if self.panda_flush_before_quit() {
+            return;
+        }
         self.exit();
         tx.quit();
     }
@@ -810,6 +831,7 @@ impl App {
     /// Marks that an edit happened now (for the git gutter's debounce).
     pub fn edited(&mut self) {
         self.last_edit = self.clock;
+        self.panda_sync_from_editor();
     }
 
     /// Whether `/` matches are highlighted.

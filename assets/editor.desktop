@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=editor
+Name=Panda Note
 GenericName=Notes and Tasks
 Comment=Write and organize notes with Panda Server
-Exec=editor %F
-Icon=editor
+Exec=editor %U
+Icon=panda
 Terminal=false
 Categories=Office;Utility;
-MimeType=text/markdown;
+MimeType=text/markdown;x-scheme-handler/panda-note;
 StartupWMClass=editor

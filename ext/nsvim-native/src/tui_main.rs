@@ -1,5 +1,4 @@
-//! `nsvim-tui`: the editor in a terminal, as `nsvim` runs it in a terminal. Windows needs this second
-//! program: `nsvim.exe` is a window program and gets no console, so it cannot draw in one.
+//! `panda-tui`: Windows needs a separate console program because `panda.exe` opens a window.
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[path = "tui.rs"]
@@ -14,7 +13,7 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::SUCCESS
         }
         nsvim_native::args::Command::Version => {
-            println!("nsvim {}", env!("CARGO_PKG_VERSION"));
+            println!("Panda Desktop Next {}", env!("CARGO_PKG_VERSION"));
             std::process::ExitCode::SUCCESS
         }
         _ => tui::main(),

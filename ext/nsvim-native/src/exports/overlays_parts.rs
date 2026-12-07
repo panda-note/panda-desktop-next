@@ -185,7 +185,16 @@ pub(super) fn leader(a: &App) -> LeaderState {
         Some(g) => format!("{spc} {g}"),
         None => spc,
     };
-    let items = leader_menu(group).into_iter().map(|(k, label, group)| LeaderItem { key: k.to_string(), label, group }).collect();
+    let items = leader_menu(group)
+        .into_iter()
+        .filter(|(key, _, _)| !a.floating_editor_active || crate::app::palette::floating_leader_item(group, *key))
+        .map(|(k, mut label, group)| {
+            if a.floating_editor_active && k == 'o' {
+                label = "Return to main window".into();
+            }
+            LeaderItem { key: k.to_string(), label, group }
+        })
+        .collect();
     let bottom = if a.is_vim() || a.ed.msg.is_some() { 54.0 } else { 32.0 };
     LeaderState { title, items, bottom }
 }

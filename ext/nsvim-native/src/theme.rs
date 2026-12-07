@@ -198,6 +198,97 @@ const BUILTINS: &[Builtin] = &[
             "#E5E5E6", "#FFFFFF",
         ],
     },
+    // Migrated from panda-desktop `assets/themes` (Zed theme tokens → NsVim palette).
+    Builtin {
+        id: "panda-bamboo",
+        name: "Panda Bamboo",
+        light: true,
+        hex: [
+            "#F5F5F5", "#F2F2F2", "#E8E8E8", "#D4D4D4", "#333333", "#6C6C6C", "#AAAAAA", "#315D47", "#4A7358", "#7A3E9D", "#9C5D27",
+            "#4B69C6", "#AA3731", "#4A7358", "#9C5D27", "#7A3E9D", "#AAAAAA", "#AAAAAA", "#777777", "#9C5D27", "#9C5D27", "#AA3731",
+            "#C9D0D9", "#FFFFFF",
+        ],
+    },
+    Builtin {
+        id: "panda-bamboo-dark",
+        name: "Panda Bamboo Dark",
+        light: false,
+        hex: [
+            "#19211E", "#1E2823", "#26332C", "#39483F", "#E3EBE5", "#AEBEB4", "#819489", "#87BB9C", "#A1C89F", "#C4A6D5", "#E3B783",
+            "#AEBBE9", "#E9A5A0", "#A1C89F", "#E3B783", "#C4A6D5", "#A8C0B0", "#819489", "#C4D3C9", "#E3B783", "#E3B783", "#F0A09A",
+            "#3B5347", "#19211E",
+        ],
+    },
+    Builtin {
+        id: "ayu-dark",
+        name: "Ayu Dark",
+        light: false,
+        hex: [
+            "#0D1016", "#1F2127", "#2D2F34", "#3F4043", "#BFBDB6", "#8A8986", "#696A6A", "#5AC1FE", "#AAD84C", "#39BAE5", "#FEB454",
+            "#FF8F3F", "#FFB353", "#A9D94B", "#D2A6FF", "#59C2FF", "#FF8F3F", "#5C6773", "#A6A5A0", "#5AC1FE", "#FEB454", "#EF7177",
+            "#3E4043", "#0D1016",
+        ],
+    },
+    Builtin {
+        id: "ayu-light",
+        name: "Ayu Light",
+        light: true,
+        hex: [
+            "#FCFCFC", "#F4F4F5", "#DFE0E1", "#CFD1D2", "#2A2F36", "#5C6166", "#7A8086", "#2080C8", "#85B304", "#55B4D3", "#F1AD49",
+            "#FA8D3E", "#F2AD48", "#86B300", "#A37ACC", "#389EE6", "#FA8D3E", "#ABB0B6", "#73777B", "#3B9EE5", "#F1AD49", "#EF7271",
+            "#CFD0D2", "#FFFFFF",
+        ],
+    },
+    Builtin {
+        id: "ayu-mirage",
+        name: "Ayu Mirage",
+        light: false,
+        hex: [
+            "#242835", "#353944", "#43464F", "#53565D", "#CCCAC2", "#9A9A98", "#7B7D7F", "#72CFFE", "#D5FE80", "#5BCDE5", "#FECF72",
+            "#FFAD65", "#FFD173", "#D4FE7F", "#DFBFFF", "#73CFFF", "#FFAD65", "#5C6773", "#B4B3AE", "#72CFFE", "#FECF72", "#F18779",
+            "#53565D", "#242835",
+        ],
+    },
+    Builtin {
+        id: "tokyo-night-storm",
+        name: "Tokyo Night Storm",
+        light: false,
+        hex: [
+            "#24283B", "#1F2335", "#292E42", "#414868", "#A9B1D6", "#7982A9", "#787C99", "#7DCFFF", "#73DACA", "#BB9AF7", "#E0AF68",
+            "#BB9AF7", "#7AA2F7", "#9ECE6A", "#FF9E64", "#2AC3DE", "#73DACA", "#5F6996", "#89DDFF", "#C0CAF5", "#E0AF68", "#F7768E",
+            "#565F89", "#1F2335",
+        ],
+    },
+    Builtin {
+        id: "tokyo-night-light",
+        name: "Tokyo Night Light",
+        light: true,
+        hex: [
+            "#D5D6DB", "#CBCCD1", "#C5C6CE", "#C1C2C7", "#343B59", "#4C505E", "#4C505E", "#0F4B6E", "#33635C", "#5A4A78", "#8F5E15",
+            "#5A4A78", "#34548A", "#485E30", "#965027", "#166775", "#33635C", "#9699A3", "#4C505E", "#343B58", "#8F5E15", "#8C4351",
+            "#9699A3", "#FFFFFF",
+        ],
+    },
+    Builtin {
+        id: "catppuccin-mocha-teal",
+        name: "Catppuccin Mocha (teal)",
+        light: false,
+        hex: [
+            "#1E1E2E", "#181825", "#313244", "#313244", "#CDD6F4", "#BAC2DE", "#585B70", "#94E2D5", "#A6E3A1", "#F5C2E7", "#F9E2AF",
+            "#CBA6F7", "#89B4FA", "#A6E3A1", "#FAB387", "#F9E2AF", "#F5C2E7", "#9399B2", "#9399B2", "#B4BEFE", "#F9E2AF", "#F38BA8",
+            "#313244", "#45475A",
+        ],
+    },
+    Builtin {
+        id: "catppuccin-latte-teal",
+        name: "Catppuccin Latte (teal)",
+        light: true,
+        hex: [
+            "#EFF1F5", "#E6E9EF", "#CCD0DA", "#CCD0DA", "#4C4F69", "#5C5F77", "#ACB0BE", "#179299", "#40A02B", "#EA76CB", "#DF8E1D",
+            "#8839EF", "#1E66F5", "#40A02B", "#FE640B", "#DF8E1D", "#EA76CB", "#7C7F93", "#7C7F93", "#7287FD", "#DF8E1D", "#D20F39",
+            "#CCD0DA", "#FFFFFF",
+        ],
+    },
     Builtin {
         id: "flexoki-light",
         name: "Flexoki Light",
@@ -210,10 +301,35 @@ const BUILTINS: &[Builtin] = &[
     },
 ];
 
-/// The dark themes Settings offers for `theme.dark`, in its order.
-pub const DARK_THEMES: &[&str] = &["dark", "catppuccin", "tokyo-night", "gruvbox", "kanagawa", "rose-pine", "one-dark"];
-/// The light themes Settings offers for `theme.light`.
-pub const LIGHT_THEMES: &[&str] = &["light", "catppuccin-latte", "tokyo-night-day", "gruvbox-light", "rose-pine-dawn", "one-light"];
+/// Dark themes for `theme.dark`, Panda Note prefs first (matches panda-desktop menu order).
+pub const DARK_THEMES: &[&str] = &[
+    "panda-bamboo-dark",
+    "one-dark",
+    "ayu-dark",
+    "ayu-mirage",
+    "gruvbox",
+    "catppuccin",
+    "catppuccin-mocha-teal",
+    "tokyo-night",
+    "tokyo-night-storm",
+    "dark",
+    "kanagawa",
+    "rose-pine",
+];
+/// Light themes for `theme.light`.
+pub const LIGHT_THEMES: &[&str] = &[
+    "panda-bamboo",
+    "one-light",
+    "ayu-light",
+    "gruvbox-light",
+    "catppuccin-latte",
+    "catppuccin-latte-teal",
+    "tokyo-night-day",
+    "tokyo-night-light",
+    "light",
+    "rose-pine-dawn",
+    "flexoki-light",
+];
 
 fn c(s: &str) -> Color {
     hex(s).unwrap_or(Color::BLACK)

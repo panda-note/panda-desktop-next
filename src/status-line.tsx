@@ -17,6 +17,16 @@ const FILL: Record<ModeColor, string> = {
 /** The text of the status line: half a point smaller than the interface text. */
 const DELTA = -0.5;
 
+export function ModeBadge(props: { font: () => FontState; badge: string; color: ModeColor }) {
+  return (
+    <View class={`shrink-0 justify-center self-stretch px-3 ${FILL[props.color]}`} testID="mode-badge">
+      <Line font={props.font} delta={DELTA} class="font-medium tracking-wide text-primary-foreground" testID="mode">
+        {props.badge}
+      </Line>
+    </View>
+  );
+}
+
 /** A part at the end of the line. It shows while its text is not empty. */
 function Tail(props: {
   font: () => FontState;
@@ -72,11 +82,7 @@ export function StatusLine() {
           <>
             <If when={st().badge}>
               {(badge) => (
-                <View class={`justify-center self-stretch px-3 ${FILL[st().modeColor]}`} testID="mode-badge">
-                  <Line font={font} delta={DELTA} class="font-medium tracking-wide text-primary-foreground" testID="mode">
-                    {badge()}
-                  </Line>
-                </View>
+                <ModeBadge font={font} badge={badge()} color={st().modeColor} />
               )}
             </If>
             <If when={st().branch}>

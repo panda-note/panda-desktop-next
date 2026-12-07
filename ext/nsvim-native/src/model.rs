@@ -17,7 +17,9 @@ use crate::services::git::{BlameLine, Sign as GitSign, SignKind};
 use crate::services::lsp::Diag;
 
 /// Columns of the gutter before the line numbers: room for a sign.
-const SIGN_COLS: usize = 2;
+pub(crate) const SIGN_COLS: usize = 2;
+/// Columns between the line numbers and the text.
+const NUMBER_GAP: usize = 2;
 
 /// Chars of a diagnostic's message shown after its line.
 const MESSAGE_CHARS: usize = 160;
@@ -290,7 +292,7 @@ pub fn pane_frame(app: &App, id: u64, rows: usize, cols: usize) -> Frame {
     frame_of(&app.ed, &Look::of_doc(app, ix), rows, ix, cols, false)
 }
 
-/// Gutter width in columns: a sign, the numbers right-aligned, then 3 columns of space. Only
+/// Gutter width in columns: a sign, the numbers right-aligned, then a gap. Only
 /// the sign with numbers off.
 pub fn gutter_cols(ed: &Editor, numbers: &str) -> usize {
     gutter_width(if ed.has_doc() { ed.buf().line_count() } else { 1 }, numbers)
@@ -301,7 +303,12 @@ pub fn gutter_width(lines: usize, numbers: &str) -> usize {
     if numbers == "off" {
         return SIGN_COLS;
     }
-    SIGN_COLS + lines.to_string().len().max(3) + 3
+    SIGN_COLS + lines.max(1).ilog10() as usize + 1 + NUMBER_GAP
+}
+
+/// Columns available for digits in a gutter of this width.
+pub(crate) fn gutter_digits(gutter: usize) -> usize {
+    gutter.saturating_sub(SIGN_COLS + NUMBER_GAP)
 }
 
 /// The display column of each char of `line`, and one past the end. Tabs go to the next

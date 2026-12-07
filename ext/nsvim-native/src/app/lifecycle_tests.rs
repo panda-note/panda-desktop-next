@@ -39,6 +39,31 @@ fn a_changed_config_applies_and_the_editors_own_write_does_nothing() {
 }
 
 #[test]
+fn a_config_save_that_finishes_after_settings_closes_leaves_the_status_alone() {
+    let mut a = app();
+    a.open_settings();
+    a.close_settings();
+    a.ed.message("Note saved");
+    let mut tx = Tx::new();
+    a.config_written(Ok(()), &mut tx);
+    assert_eq!(message(&a), "Note saved");
+    a.config_written(Err("Could not save settings".into()), &mut tx);
+    assert_eq!(message(&a), "Could not save settings");
+}
+
+#[test]
+fn settings_and_zoom_do_not_echo_configuration_values_in_the_status() {
+    let mut a = app();
+    a.ed.message("Note saved");
+    a.open_settings();
+    a.settings_step("ui.size", 1.0);
+    assert_eq!(a.cfg.ui.size, a.disk_cfg.ui.size);
+    a.close_settings();
+    a.zoom(super::view_cmds::Zoom::In);
+    assert_eq!(message(&a), "Note saved");
+}
+
+#[test]
 fn a_config_that_does_not_parse_keeps_the_one_in_use() {
     let mut a = app();
     a.event(Event::Config(Err("config.toml: expected `]`".into())), &mut Tx::new());

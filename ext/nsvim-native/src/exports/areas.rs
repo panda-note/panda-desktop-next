@@ -59,7 +59,7 @@ impl Shell {
     /// Gives the focus back to the view that takes every key. Call it after a press on a
     /// screen, so that the next key goes to the editor.
     pub fn focus_keys() {
-        crate::bridge::send(|_| current().1.focus());
+        crate::bridge::send(|_| super::refocus_keys());
     }
 
     /// Open the app's appearance and editor settings from any workspace.

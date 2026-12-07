@@ -194,7 +194,7 @@ fn hex(c: crate::color::Color) -> String {
 }
 
 fn state(a: &App) -> SettingsState {
-    let (section, row, error) = a.settings.as_ref().map_or((Section::Appearance, 0, None), |st| (st.section, st.row, st.error.clone()));
+    let (section, row, error) = a.settings.as_ref().map_or((Section::default(), 0, None), |st| (st.section, st.row, st.error.clone()));
     let items = settings::items(section, &a.cfg, a.omarchy.as_ref(), dark()).into_iter().map(item).collect();
     SettingsState {
         sections: SECTIONS.iter().map(|(_, n)| n.to_string()).collect(),

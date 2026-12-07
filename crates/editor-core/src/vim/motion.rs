@@ -7,6 +7,7 @@
 use crate::buffer::{Buffer, Pos};
 use crate::editor::Editor;
 
+use super::words::WordClasses;
 use super::{Parse, ch, ctrl_ch};
 use crate::editor::KeyCode;
 use crate::editor::KeyInput;
@@ -387,13 +388,6 @@ pub(crate) fn eval(ed: &mut Editor, m: Motion, count: Option<usize>, op: bool) -
 
 /// Vim's char classes for word motions: 0 blank (and a line's end), 1 punctuation, 2 keyword.
 /// For WORD motions every non-blank is class 1.
-pub(crate) fn cls(buf: &Buffer, p: Pos, big: bool) -> u8 {
-    match buf.char_at(p) {
-        None => 0,
-        Some(c) => char_cls(c, big),
-    }
-}
-
 pub(crate) fn char_cls(c: char, big: bool) -> u8 {
     if c == ' ' || c == '\t' {
         0
@@ -447,9 +441,10 @@ fn line_empty(buf: &Buffer, line: usize) -> bool {
 /// `w`: the start of the next word. With `eol` (an operator waits) the last word stops at
 /// its line's end, so `dw` never joins lines.
 pub(crate) fn fwd_word(buf: &Buffer, from: Pos, count: usize, big: bool, eol: bool) -> Pos {
+    let mut words = WordClasses::new(buf, big);
     let mut p = from;
     for k in (0..count).rev() {
-        let sclass = cls(buf, p, big);
+        let sclass = words.at(p);
         let last_line = p.line == buf.last_line();
         let i = inc(buf, &mut p);
         if i == -1 || (i >= 1 && last_line) {
@@ -459,14 +454,14 @@ pub(crate) fn fwd_word(buf: &Buffer, from: Pos, count: usize, big: bool, eol: bo
             return p;
         }
         if sclass != 0 {
-            while cls(buf, p, big) == sclass {
+            while words.at(p) == sclass {
                 let i = inc(buf, &mut p);
                 if i == -1 || (i >= 1 && eol && k == 0) {
                     return p;
                 }
             }
         }
-        while cls(buf, p, big) == 0 {
+        while words.at(p) == 0 {
             if p.col == 0 && line_empty(buf, p.line) {
                 break;
             }
@@ -481,14 +476,15 @@ pub(crate) fn fwd_word(buf: &Buffer, from: Pos, count: usize, big: bool, eol: bo
 
 /// `b`: the start of this or the previous word. `stop` keeps it in the current word.
 pub(crate) fn bck_word(buf: &Buffer, from: Pos, count: usize, big: bool, mut stop: bool) -> Pos {
+    let mut words = WordClasses::new(buf, big);
     let mut p = from;
     'outer: for _ in 0..count {
-        let sclass = cls(buf, p, big);
+        let sclass = words.at(p);
         if dec(buf, &mut p) == -1 {
             return p;
         }
-        if !stop || sclass == cls(buf, p, big) || sclass == 0 {
-            while cls(buf, p, big) == 0 {
+        if !stop || sclass == words.at(p) || sclass == 0 {
+            while words.at(p) == 0 {
                 if p.col == 0 && line_empty(buf, p.line) {
                     stop = false;
                     continue 'outer;
@@ -497,8 +493,8 @@ pub(crate) fn bck_word(buf: &Buffer, from: Pos, count: usize, big: bool, mut sto
                     return p;
                 }
             }
-            let c = cls(buf, p, big);
-            while cls(buf, p, big) == c {
+            let c = words.at(p);
+            while words.at(p) == c {
                 if dec(buf, &mut p) == -1 {
                     return p;
                 }
@@ -513,18 +509,19 @@ pub(crate) fn bck_word(buf: &Buffer, from: Pos, count: usize, big: bool, mut sto
 /// `e`: the end of this or the next word. `stop` keeps the first count in the current word
 /// (`cw`), and `empty` stops on empty lines.
 pub(crate) fn end_word(buf: &Buffer, from: Pos, count: usize, big: bool, mut stop: bool, empty: bool) -> Pos {
+    let mut words = WordClasses::new(buf, big);
     let mut p = from;
     'outer: for _ in 0..count {
-        let sclass = cls(buf, p, big);
+        let sclass = words.at(p);
         if inc(buf, &mut p) == -1 {
             return last_char(buf, p);
         }
-        if cls(buf, p, big) == sclass && sclass != 0 {
-            if skip_fwd(buf, &mut p, sclass, big) {
+        if words.at(p) == sclass && sclass != 0 {
+            if skip_fwd(buf, &mut words, &mut p, sclass) {
                 return last_char(buf, p);
             }
         } else if !stop || sclass == 0 {
-            while cls(buf, p, big) == 0 {
+            while words.at(p) == 0 {
                 if p.col == 0 && line_empty(buf, p.line) && empty {
                     stop = false;
                     continue 'outer;
@@ -533,8 +530,8 @@ pub(crate) fn end_word(buf: &Buffer, from: Pos, count: usize, big: bool, mut sto
                     return last_char(buf, p);
                 }
             }
-            let c = cls(buf, p, big);
-            if skip_fwd(buf, &mut p, c, big) {
+            let c = words.at(p);
+            if skip_fwd(buf, &mut words, &mut p, c) {
                 return last_char(buf, p);
             }
         }
@@ -550,8 +547,8 @@ fn last_char(buf: &Buffer, p: Pos) -> Pos {
 }
 
 /// Moves past chars of class `c`. True when it hit the end of the text.
-fn skip_fwd(buf: &Buffer, p: &mut Pos, c: u8, big: bool) -> bool {
-    while cls(buf, *p, big) == c {
+fn skip_fwd(buf: &Buffer, words: &mut WordClasses<'_>, p: &mut Pos, c: usize) -> bool {
+    while words.at(*p) == c {
         if inc(buf, p) == -1 {
             return true;
         }
@@ -561,20 +558,21 @@ fn skip_fwd(buf: &Buffer, p: &mut Pos, c: u8, big: bool) -> bool {
 
 /// `ge`: the end of the previous word.
 pub(crate) fn bckend_word(buf: &Buffer, from: Pos, count: usize, big: bool) -> Pos {
+    let mut words = WordClasses::new(buf, big);
     let mut p = from;
     'outer: for _ in 0..count {
-        let sclass = cls(buf, p, big);
+        let sclass = words.at(p);
         if dec(buf, &mut p) == -1 {
             return p;
         }
         if sclass != 0 {
-            while cls(buf, p, big) == sclass {
+            while words.at(p) == sclass {
                 if dec(buf, &mut p) == -1 {
                     return p;
                 }
             }
         }
-        while cls(buf, p, big) == 0 {
+        while words.at(p) == 0 {
             if p.col == 0 && line_empty(buf, p.line) {
                 continue 'outer;
             }

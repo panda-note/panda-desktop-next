@@ -39,6 +39,18 @@ pub fn classic_window_key(k: &KeyInput) -> Option<Action> {
 }
 
 impl App {
+    pub(crate) fn editor_window_focus(&mut self, floating: bool, focused: bool) {
+        let switched = floating && self.floating_editor_active != focused;
+        if (switched || (!focused && self.floating_editor_active == floating))
+            && matches!(self.overlay, Overlay::Leader(_))
+        {
+            self.overlay = Overlay::None;
+        }
+        if floating {
+            self.floating_editor_active = focused;
+        }
+    }
+
     pub fn key(&mut self, mut k: KeyInput, tx: &mut Tx) {
         if let Screen::Setup(_) = self.screen {
             self.setup_key(k, tx);
@@ -135,12 +147,29 @@ impl App {
         if self.tree.focus && self.tree.show && self.tree_key(k, tx) {
             return;
         }
-        if !self.ed.has_doc() {
+        if !self.ed.has_doc() || (self.panda.showing_todos && !self.is_todo_doc(self.ed.active)) {
             self.docless_key(k, tx);
             return;
         }
         if self.popup_key(k, tx) {
             return;
+        }
+        if k.cmd && !k.alt && !k.shift && matches!(k.code, KeyCode::Char('v' | 'V')) && self.panda_source_note() && !crate::terminal() {
+            self.menu_pick("paste", tx);
+            return;
+        }
+        if cfg!(windows) && !crate::terminal() && self.is_vim() && k.ctrl && !k.alt {
+            let edit = match (k.code, k.shift) {
+                (KeyCode::Char('z' | 'Z'), false) => Some("undo"),
+                (KeyCode::Char('z' | 'Z'), true) => Some("redo"),
+                (KeyCode::Char('c' | 'C'), false) => Some("copy"),
+                (KeyCode::Char('v' | 'V'), false) => Some("paste"),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                self.menu_pick(edit, tx);
+                return;
+            }
         }
         // LSP keys every keymap shares: F2 renames, Ctrl+. (⌘. on macOS) lists code actions.
         if k.code == KeyCode::F(2) {

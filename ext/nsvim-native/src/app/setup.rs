@@ -397,7 +397,7 @@ impl App {
             match nvim {
                 Some(' ') => self.cfg.keys.leader = "space".into(),
                 Some('\\') => self.cfg.keys.leader = "backslash".into(),
-                Some(c) => note = format!("Neovim's leader is '{c}'. Panda Desktop Next keeps {}. ", self.cfg.keys.leader),
+                Some(c) => note = format!("Neovim's leader is '{c}'. Panda Note keeps {}. ", self.cfg.keys.leader),
                 None => {}
             }
         }
@@ -494,7 +494,7 @@ impl Integration {
             if !have.contains(&line) {
                 use std::io::Write;
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&rc) {
-                    let _ = writeln!(f, "\n# Added by Panda Desktop Next setup\n{line}");
+                    let _ = writeln!(f, "\n# Added by Panda Note setup\n{line}");
                 }
             }
         };
@@ -506,7 +506,7 @@ impl Integration {
         }
         if self.git {
             let editor = format!("{} --wait", self.program);
-            let _ = std::process::Command::new("git").args(["config", "--global", "core.editor", &editor]).status();
+            let _ = crate::services::cmd::command("git").args(["config", "--global", "core.editor", &editor]).status();
         }
         if self.default_app {
             // A launcher may not have ~/.local/bin on its PATH, so the entry names the binary in full.
@@ -526,8 +526,8 @@ impl Integration {
 fn desktop_entry(exe: &std::path::Path) -> String {
     let exe = exe.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
     DESKTOP
-        .replace("Exec=editor %F", &format!("Exec=\"{exe}\" %F"))
-        .replace("Name=editor", "Name=Panda Desktop Next")
+        .replace("Exec=editor %U", &format!("Exec=\"{exe}\" %U"))
+        .replace("Name=editor", "Name=Panda Note")
         .replace("Icon=editor", "Icon=nsvim-next")
         .replace("StartupWMClass=editor", "StartupWMClass=dev.nsvim.next")
 }
@@ -565,9 +565,9 @@ mod tests {
     #[test]
     fn the_desktop_entry_names_this_binary_and_every_file_type() {
         let entry = desktop_entry(std::path::Path::new("/home/dev/.local/bin/editor"));
-        assert!(entry.contains("Exec=\"/home/dev/.local/bin/editor\" %F"), "{entry}");
+        assert!(entry.contains("Exec=\"/home/dev/.local/bin/editor\" %U"), "{entry}");
         let types = mime_types();
-        assert!(types.contains(&"text/plain") && types.contains(&"text/x-rust") && types.contains(&"text/markdown"), "{types:?}");
+        assert_eq!(types, ["text/markdown", "x-scheme-handler/panda-note"]);
     }
 
     #[test]
@@ -583,7 +583,7 @@ mod tests {
         let cmds = s.commands().join("\n");
         assert!(cmds.contains("export EDITOR=\"/opt/nsvim/nsvim --wait\" VISUAL=\"/opt/nsvim/nsvim --wait\""), "{cmds}");
         assert!(cmds.contains("git config --global core.editor \"/opt/nsvim/nsvim --wait\""), "{cmds}");
-        assert!(cmds.contains("xdg-mime default nsvim-next.desktop text/plain text/x-rust"), "{cmds}");
+        assert!(cmds.contains("xdg-mime default nsvim-next.desktop text/markdown x-scheme-handler/panda-note"), "{cmds}");
         // Setup puts nothing on $PATH and adds no command of its own.
         assert!(!cmds.contains("ln -s") && !cmds.contains("export PATH") && !cmds.contains("alias nsvim"), "{cmds}");
         s.step = 4;

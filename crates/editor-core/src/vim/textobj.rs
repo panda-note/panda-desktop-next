@@ -6,7 +6,8 @@ use crate::buffer::{Buffer, Pos};
 use crate::editor::{Editor, KeyInput};
 use crate::syntax::{self, Obj};
 
-use super::motion::{char_cls, match_close, unmatched_open};
+use super::motion::{match_close, unmatched_open};
+use super::words::line_classes;
 use super::{Parse, ch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,13 +110,13 @@ pub(crate) fn missing(ed: &mut Editor, obj: TextObj) {
 /// `iw` and `aw` on the cursor's line.
 fn word(buf: &Buffer, cur: Pos, inner: bool, big: bool, count: usize) -> ObjRange {
     let start = buf.idx(Pos::new(cur.line, 0));
-    let line: Vec<char> = buf.line(cur.line).chars().collect();
-    let len = line.len();
+    let classes = line_classes(&buf.line(cur.line), big);
+    let len = classes.len();
     if len == 0 {
         return ObjRange::Chars(start, start);
     }
     let col = cur.col.min(len - 1);
-    let c = |i: usize| char_cls(line[i], big);
+    let c = |i: usize| classes[i];
     let run_end = |i: usize| {
         let k = c(i);
         let mut j = i;
