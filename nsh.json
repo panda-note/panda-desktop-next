@@ -3,7 +3,7 @@
   "id": "org.panda-note.desktop-next",
   "version": "0.2.13",
   "build": 1,
-  "nsh": ">=0.7",
+  "nsh": ">=0.9",
   "theme": "theme.json",
   "schemes": ["panda-note"],
   "updater": { "github": "panda-note/panda-desktop-next" },

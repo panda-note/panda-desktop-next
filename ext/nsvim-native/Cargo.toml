@@ -21,9 +21,9 @@ path = "src/tui_main.rs"
 
 [dependencies]
 editor = { package = "editor-core", path = "../../crates/editor-core" }
-# Keep NSH crates on the same channel as the CLI used to build (`nsh 0.7.2`).
-nsh-core = "0.7.2"
-nsh-base = "0.7.2"
+# NSH crates match the CLI used to build (`nsh 0.9.0`); kept in step with upstream.
+nsh-core = "0.9.0"
+nsh-base = "0.9.0"
 unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -46,27 +46,27 @@ comrak = { version = "1", default-features = false }
 ignore = "0.4"
 notify = "8"
 # `nsvim` in a terminal: the same bundle and UI sets, drawn in the terminal.
-nsh-tui-host = "0.7.2"
-nsh-platform-tui = { version = "0.7.2", default-features = false, features = ["js", "run-app", "svg"] }
+nsh-tui-host = "0.9.0"
+nsh-platform-tui = { version = "0.9.0", default-features = false, features = ["js", "run-app", "svg"] }
 
 # The program's runner: it runs App.tsx's bundle with the app's Rust components. `updater`:
 # the window updates itself from GitHub Releases (`nsh.json` `"updater"`, `app::update`).
 [target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
-nsh-linux-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-linux = { version = "0.9.0", default-features = false, features = ["svg", "updater"] }
+nsh-linux-app = { version = "0.9.0", default-features = false, features = ["js", "svg", "updater"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
-nsh-macos-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg", "updater"] }
+nsh-macos-app = { version = "0.9.0", default-features = false, features = ["js", "svg", "updater"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "0.7.2", default-features = false, features = ["svg", "updater"] }
-nsh-windows-app = { version = "0.7.2", default-features = false, features = ["js", "svg", "updater"] }
+nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg", "updater"] }
+nsh-windows-app = { version = "0.9.0", default-features = false, features = ["js", "svg", "updater"] }
 
 [dev-dependencies]
-nsh-engine = { version = "0.7.2", default-features = false }
+nsh-engine = { version = "0.9.0", default-features = false }
 # `bundle`: the tests build App.tsx and run it headless.
-nsh-testing = { version = "0.7.2", default-features = false, features = ["bundle"] }
+nsh-testing = { version = "0.9.0", default-features = false, features = ["bundle"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.build-dependencies]

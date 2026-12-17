@@ -244,17 +244,17 @@ impl Session {
                 attrs.title = Some(title);
                 me.window().set(attrs);
             }
-            Effect::Copy(text) => drop(nsh_core::prelude::set_clipboard(text)),
+            Effect::Copy(text) => drop(nsh_core::prelude::set_clipboard_text(text)),
             Effect::ReadClipboard(then) => {
                 spawn(async move {
-                    let text = nsh_core::prelude::clipboard_string().await;
+                    let text = nsh_core::prelude::clipboard_text().await;
                     me.update(|a, tx| then(a, Clip(text), tx));
                 });
             }
             Effect::ReadNotePaste(then) => {
                 use crate::app::fx::PastedContent;
                 spawn(async move {
-                    let text = clipboard_string().await;
+                    let text = nsh_core::prelude::clipboard_text().await;
                     let content = if text.is_empty() {
                         nsh_core::element::clipboard_image().await.map_or(PastedContent::Text(text), |image| PastedContent::Image(image.url))
                     } else {
@@ -280,7 +280,7 @@ impl Session {
             Effect::Reveal(_) => {}
             Effect::OpenUrl(url) => drop(open_url(url)),
             #[cfg(not(target_arch = "wasm32"))]
-            Effect::HideApp => me.window().hide(),
+            Effect::HideApp => nsh_core::element::desktop::perform_menu_role(nsh_core::desktop::MenuRole::Hide),
             #[cfg(target_arch = "wasm32")]
             Effect::HideApp => {}
             Effect::OpenProject(root) => {
