@@ -94,8 +94,24 @@ fn open_wait_answers_when_the_buffer_closes() {
     f.update(move |a, t| a.ipc(req, tx, t));
     f.on_engine(|s| s.poll());
     assert!(rx.try_recv().is_err(), "held while the buffer is open");
-    f.keys(":q\n");
+    // `:bd` closes the buffer and keeps the editor open, so the poll sees the close.
+    f.keys(":bd\n");
     f.on_engine(|s| s.poll());
+    let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("answered after :bd");
+    assert_eq!(r.result["closed"], true);
+}
+
+#[test]
+fn open_wait_answers_when_the_editor_quits() {
+    let (_dir, mut f) = rust_flow("neovim", SRC);
+    let path = f.read(|a| a.ed.buf().path.clone().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let req = nsvim_native::ipc::Request { id: 9, cmd: "open".into(), args: json!({ "path": path, "wait": true }) };
+    f.update(move |a, t| a.ipc(req, tx, t));
+    f.on_engine(|s| s.poll());
+    assert!(rx.try_recv().is_err(), "held while the buffer is open");
+    // `:q` on the last buffer quits. The app answers the held requests on the way out.
+    f.keys(":q\n");
     let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("answered after :q");
     assert_eq!(r.result["closed"], true);
 }

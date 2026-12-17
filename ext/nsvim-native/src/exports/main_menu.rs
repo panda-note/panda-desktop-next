@@ -26,6 +26,8 @@ pub struct MainMenuSubItem {
     pub separator: bool,
     /// It can be picked.
     pub enabled: bool,
+    /// The shortcut, as Windows and Linux write it (`Ctrl+Shift+F`), or empty.
+    pub shortcut: String,
 }
 
 /// An item of a menu: an item, an item with a check mark, a separator or a submenu.
@@ -38,6 +40,8 @@ pub struct MainMenuItem {
     pub separator: bool,
     /// It can be picked.
     pub enabled: bool,
+    /// The shortcut, as Windows and Linux write it (`Ctrl+Shift+F`), or empty.
+    pub shortcut: String,
     /// An item that turns something on or off shows whether it is on; others have no mark.
     pub checkable: bool,
     pub checked: bool,
@@ -58,28 +62,36 @@ fn sub_items(entries: Vec<Entry>) -> Vec<MainMenuSubItem> {
     entries
         .into_iter()
         .filter_map(item)
-        .map(|i| MainMenuSubItem { id: i.id, label: i.label, separator: i.separator, enabled: i.enabled })
+        .map(|i| MainMenuSubItem { id: i.id, label: i.label, separator: i.separator, enabled: i.enabled, shortcut: i.shortcut })
         .collect()
 }
 
-/// `e` as an item of the row; `None` for the Mac's window items.
+/// The label of the shortcut `key` (`nsh/keymap`'s spelling) on Windows and Linux.
+pub fn shortcut_label(key: Option<&str>) -> String {
+    key.and_then(|k| nsh_core::desktop::Shortcut::parse(k, false).ok()).map(|s| s.label()).unwrap_or_default()
+}
+
+/// `e` as an item of the row; `None` for the Mac's own items.
 fn item(e: Entry) -> Option<MainMenuItem> {
     let plain = |id: String, label: String| MainMenuItem {
-        enabled: id != "none",
+        enabled: true,
         id,
         label,
         separator: false,
+        shortcut: String::new(),
         checkable: false,
         checked: false,
         items: Vec::new(),
     };
     Some(match e {
-        Entry::Item(id, label) => plain(id, label),
-        Entry::Check(id, label, on) => MainMenuItem { checkable: true, checked: on, ..plain(id, label) },
+        Entry::Item { id, label, key, enabled } => MainMenuItem { enabled, shortcut: shortcut_label(key), ..plain(id, label) },
+        Entry::Check { id, label, key, on } => {
+            MainMenuItem { checkable: true, checked: on, shortcut: shortcut_label(key), ..plain(id, label) }
+        }
         Entry::Menu(label, items) => MainMenuItem { items: sub_items(items), ..plain(String::new(), label) },
         Entry::Quit => plain(QUIT.into(), "Quit".into()),
         Entry::Separator => MainMenuItem { separator: true, ..plain(String::new(), String::new()) },
-        Entry::Hide(..) | Entry::HideOthers | Entry::ShowAll => return None,
+        Entry::Hide(..) | Entry::HideOthers | Entry::ShowAll | Entry::About | Entry::Window(_) => return None,
     })
 }
 

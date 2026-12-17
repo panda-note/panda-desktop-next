@@ -371,6 +371,9 @@ fn every_palette_command_does_what_it_says() {
     f.settle("rename leaves the command line closed", |a| a.ed.cmd.is_none());
     // A test cannot pick a folder in the system's dialog. `palette_tests` checks that it asks.
     t.push("folder");
+    // A test must not open the browser. `app_menu_tests` checks that they ask for the pages.
+    t.push("website");
+    t.push("report-issue");
     f.update(|a, t| a.run_command("save", t));
     f.settle("the edits are saved", |a| !a.ed.buf().is_dirty());
     f.keys("x");
@@ -462,8 +465,8 @@ fn wqa_writes_every_buffer_before_it_quits() {
         f.keys("x");
     }
     f.keys(":wqa\n");
-    assert!(!f.msg().is_some_and(|(_, error)| error), "{:?}", f.msg());
-    // The last write quits, and a quit saves the session to the isolated state folder.
+    // The last write quits the app, so the test reads the files, not the editor's state.
+    // A quit saves the session to the isolated state folder.
     for (file, want) in [(&a, "lpha\n"), (&b, "eta\n")] {
         let start = Instant::now();
         while std::fs::read_to_string(file).unwrap() != want {

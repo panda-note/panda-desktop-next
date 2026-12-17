@@ -14,6 +14,7 @@ use nsh_core::keymap::Keystroke;
 pub struct SinkText {
     sent: String,
     composing: bool,
+    /// The input's text from its last change that was not sent yet.
     pending: Option<String>,
 }
 
@@ -35,6 +36,9 @@ impl SinkText {
         self.composing
     }
 
+    /// A composition can end with no change after the last one sent (Backspace deleted it, Escape
+    /// cancelled it, or the end comes before the commit's change): then the input still holds the
+    /// text sent, and nothing is typed.
     fn take(&mut self) -> String {
         // Cancelling a composition can end it without a text change.
         let Some(text) = self.pending.take() else {
@@ -46,7 +50,11 @@ impl SinkText {
     }
 }
 
-/// Exclude the unchanged prefix and suffix when the IME edits inside the hidden input.
+/// What `new` inserts into `old`: the text between their common start and common end. The text
+/// is not always added at the end: an input method can commit with the input's caret moved
+/// (by its own arrows, or a click) or replace a range, and taking everything after the first
+/// difference would send the text after the caret again, which the editor already has.
+/// A change that only deletes types nothing: Backspace is a key the editor took.
 fn inserted<'a>(old: &str, new: &'a str) -> &'a str {
     let start = old.char_indices().zip(new.chars()).find(|((_, a), b)| a != b).map(|((i, _), _)| i);
     let start = start.unwrap_or_else(|| old.len().min(new.len()));
@@ -172,6 +180,27 @@ mod tests {
     fn committing_inside_the_input_does_not_replay_the_suffix() {
         let ev = [Ok("你好"), Err(true), Ok("你中好"), Err(false)];
         assert_eq!(sent(&ev), ["你好", "中"]);
+    }
+
+    #[test]
+    fn a_commit_before_the_end_sends_only_itself() {
+        // The input's caret is not at its end: the commit lands before text already sent.
+        assert_eq!(sent(&[Ok("abc"), Ok("aXbc")]), ["abc", "X"]);
+        // A commit that replaces a range sends only the new text.
+        assert_eq!(sent(&[Ok("ab"), Err(true), Ok("a中文"), Err(false)]), ["ab", "中文"]);
+        // Repeated characters: the inserted one, not the old ones.
+        assert_eq!(sent(&[Ok("aa"), Ok("aaa")]), ["aa", "a"]);
+        assert_eq!(sent(&[Ok("中文"), Ok("中文中文")]), ["中文", "中文"]);
+    }
+
+    #[test]
+    fn a_composition_that_ends_with_no_change_types_nothing() {
+        // Backspace deletes the pinyin, or Escape cancels it: the input keeps the text sent.
+        let ev = [Ok("你好"), Err(true), Err(false), Ok("你好a")];
+        assert_eq!(sent(&ev), ["你好", "a"]);
+        // The end is reported before the change that commits.
+        let ev = [Ok("你"), Err(true), Err(false), Ok("你好")];
+        assert_eq!(sent(&ev), ["你", "好"]);
     }
 
     #[test]

@@ -108,6 +108,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("Open settings…", "settings", ",", "", "Mod ,"),
     cmd("Check for updates…", "update", "u U", ":Update", ""),
     cmd("Show every key…", "keys", "?", "", "F1"),
+    cmd("Open the NsVim website", "website", "u W", "", ""),
+    cmd("Report an issue…", "report-issue", "u I", "", ""),
     cmd("Git: next change", "git-next", "g n", "", ""),
     cmd("Git: previous change", "git-prev", "g p", "", ""),
     cmd("Git: status in the tree", "git-status", "g s", "", "Mod ⇧ E"),
@@ -227,7 +229,7 @@ fn short_label(label: &str, group: &str) -> String {
 }
 
 /// The commands that work on the open file. They do nothing with no file open.
-const ON_FILE: &[&str] = &[
+pub(crate) const ON_FILE: &[&str] = &[
     "find-in-file",
     "replace-in-file",
     "undo",
@@ -365,6 +367,8 @@ impl App {
             "cut" | "paste" | "all" | "definition" | "references" | "rename" | "actions" => return self.menu_pick(id, tx),
             "wrap" => Action::SetOption("wrap".into(), (!self.cfg.editor.wrap).to_string()),
             "keys" => Action::KeyList(String::new()),
+            "website" => return tx.open_url(super::app_menu::WEBSITE),
+            "report-issue" => return tx.open_url(super::app_menu::ISSUES),
             "outside" => {
                 self.show_outside();
                 return;

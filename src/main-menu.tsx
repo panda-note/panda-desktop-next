@@ -4,7 +4,8 @@
 // The row is a menu bar (`nsh/base`'s `Menu`s in a `Toolbar`): a press on a name opens its menu
 // under it, and while one is open the pointer over another name opens that one. A submenu opens
 // beside its item. The row stays until a second press on the button hides it; an item that turns
-// something on or off keeps its menu open, so the check mark changes in place. Rust owns the menu
+// something on or off keeps its menu open, so the check mark changes in place. An item shows its
+// shortcut on the right, and an item that cannot run now is disabled. Rust owns the menu
 // (`MainMenu` in `ext/nsvim-native/src/exports/main_menu.rs`).
 
 import { signal, Text, View } from "nsh";
@@ -151,6 +152,11 @@ function Item(props: { item: () => MainMenuItem | MainMenuSubItem; size: () => n
       <Text class="flex-1 text-foreground" style={{ fontSize: props.size(), numberOfLines: 1 }}>
         {item().label}
       </Text>
+      <If when={item().shortcut !== ""}>
+        <Text class="shrink-0 pl-[16px] text-muted-foreground" style={{ fontSize: props.size(), numberOfLines: 1 }}>
+          {item().shortcut}
+        </Text>
+      </If>
     </MenuItem>
   );
 }

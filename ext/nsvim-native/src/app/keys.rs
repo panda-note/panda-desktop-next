@@ -58,6 +58,13 @@ impl App {
             self.setup_key(k, tx);
             return;
         }
+        // macOS's Close Window (`app_menu`). The editor view captures every key, so the menu
+        // item never sees its shortcut: the key hides the app here, as the item does.
+        if cfg!(target_os = "macos") && !crate::terminal() && self.is_close_window_key(&k) {
+            self.overlay = Overlay::None;
+            tx.hide_app();
+            return;
+        }
         if self.ed.keymap == Keymap::Vim && k.ctrl && k.code == KeyCode::Char('[') {
             k = KeyInput::plain(KeyCode::Esc);
         }
@@ -206,6 +213,13 @@ impl App {
             self.completion = None;
         }
         self.after_keymap(actions, tx);
+    }
+
+    /// Whether `k` is the shortcut of macOS's Close Window: `⌘ W`, or `⇧ ⌘ W` where the window
+    /// takes `⌘ W` (`close_window_key`).
+    pub fn is_close_window_key(&self, k: &KeyInput) -> bool {
+        let shift = self.close_window_key() == "mod+shift+w";
+        k.cmd && !k.ctrl && !k.alt && k.shift == shift && matches!(k.code, KeyCode::Char('w' | 'W'))
     }
 
     fn after_keymap(&mut self, actions: Vec<Action>, tx: &mut Tx) {

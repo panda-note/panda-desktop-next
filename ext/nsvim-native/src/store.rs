@@ -244,10 +244,10 @@ impl Session {
                 attrs.title = Some(title);
                 me.window().set(attrs);
             }
-            Effect::Copy(text) => drop(set_clipboard(text)),
+            Effect::Copy(text) => drop(nsh_core::prelude::set_clipboard(text)),
             Effect::ReadClipboard(then) => {
                 spawn(async move {
-                    let text = clipboard_string().await;
+                    let text = nsh_core::prelude::clipboard_string().await;
                     me.update(|a, tx| then(a, Clip(text), tx));
                 });
             }
@@ -278,6 +278,11 @@ impl Session {
             }
             #[cfg(target_arch = "wasm32")]
             Effect::Reveal(_) => {}
+            Effect::OpenUrl(url) => drop(open_url(url)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::HideApp => me.window().hide(),
+            #[cfg(target_arch = "wasm32")]
+            Effect::HideApp => {}
             Effect::OpenProject(root) => {
                 // The same as `nvim <folder>`: an editor already running for the project
                 // takes it, else a new one opens.

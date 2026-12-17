@@ -175,9 +175,15 @@ pub fn app_menu_items(s: Session, entries: Vec<Entry>) -> Vec<MenuItem> {
         .into_iter()
         .map(|e| match e {
             Entry::Menu(label, items) => MenuItem::submenu(label, app_menu_items(s, items)),
-            Entry::Item(id, label) if id == "none" => MenuItem::new(label).disabled(true),
-            Entry::Item(id, label) => MenuItem::new(label).on_select(move || s.update(|a, tx| a.app_menu_pick(&id, tx))),
-            Entry::Check(id, label, on) => MenuItem::new(label).checked(on).on_select(move || s.update(|a, tx| a.app_menu_pick(&id, tx))),
+            Entry::Item { id, label, key, enabled } => {
+                let item = MenuItem::new(label).disabled(!enabled).on_select(move || s.update(|a, tx| a.app_menu_pick(&id, tx)));
+                with_key(item, key)
+            }
+            Entry::Check { id, label, key, on } => {
+                with_key(MenuItem::new(label).checked(on).on_select(move || s.update(|a, tx| a.app_menu_pick(&id, tx))), key)
+            }
+            Entry::About => MenuItem::role(MenuRole::About),
+            Entry::Window(role) => MenuItem::role(role),
             Entry::Quit => MenuItem::role(MenuRole::Quit),
             Entry::Hide(label, key) => {
                 let item = MenuItem::role(MenuRole::Hide).label(label);
@@ -191,4 +197,12 @@ pub fn app_menu_items(s: Session, entries: Vec<Entry>) -> Vec<MenuItem> {
             Entry::Separator => MenuItem::separator(),
         })
         .collect()
+}
+
+/// `item` with the shortcut `key`, if it has one.
+fn with_key(item: MenuItem, key: Option<&'static str>) -> MenuItem {
+    match key {
+        Some(key) => item.shortcut(key),
+        None => item,
+    }
 }

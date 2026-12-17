@@ -12,8 +12,9 @@ fn ids(entries: &[Entry], out: &mut Vec<String>) {
     for e in entries {
         match e {
             Entry::Menu(_, items) => ids(items, out),
-            Entry::Item(id, _) | Entry::Check(id, _, _) => out.push(id.clone()),
-            Entry::Quit | Entry::Hide(..) | Entry::HideOthers | Entry::ShowAll | Entry::Separator => {}
+            Entry::Item { id, .. } | Entry::Check { id, .. } => out.push(id.clone()),
+            Entry::Quit | Entry::Hide(..) | Entry::HideOthers | Entry::ShowAll
+            | Entry::About | Entry::Window(_) | Entry::Separator => {}
         }
     }
 }
@@ -51,7 +52,7 @@ fn quick_capture_is_available_from_the_file_menu() {
     let app = app();
     let menus = app.app_menu(&[], false);
     let Some(Entry::Menu(_, file)) = menus.iter().find(|menu| matches!(menu, Entry::Menu(name, _) if name == "File")) else { panic!() };
-    assert!(file.contains(&Entry::Item("cmd:capture".into(), "Quick Capture…".into())));
+    assert!(file.iter().any(|e| matches!(e, Entry::Item { id, .. } if id == "cmd:capture")));
 }
 
 #[test]

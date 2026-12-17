@@ -108,6 +108,7 @@ it. `Esc` or any other key closes the popup. With the Space leader, the status l
 | `SPC u v`, `SPC u c` | Switch to the Neovim keymap, to the classic keymap |
 | `SPC u d`, `SPC u l`, `SPC u s` | Dark theme, light theme, follow the OS |
 | `SPC u S` | Open App Setup to change keymap, theme and other picks. See [Setup](#setup) |
+| `SPC u W`, `SPC u I` | Open the NsVim website, report an issue, in the browser |
 
 The `SPC l` keys need a language server, except `SPC l s`. See `docs/lsp.md`.
 
@@ -1108,17 +1109,25 @@ closes Settings. To quit, use `⌘ Q`, `:qa` or the close button. `⌘ Q` works 
 and on every screen. Over unsaved edits it asks first, as the close button does: press it
 again to quit and keep the edits for recovery.
 
-- **NsVim**: Check for Updates…, Settings…, App Setup…, Quit. On macOS also Hide NsVim (`⌘ H`),
-  Hide Others and Show All.
+- **NsVim**: Check for Updates…, Settings…, App Setup…, Quit. On macOS also About NsVim,
+  Hide NsVim (`⌘ H`), Hide Others and Show All.
 - **File**: New File, Open Project…, Open Folder…, Open Recent, Find File…, Save, Save All, Close Tab,
   Reopen Closed Tab.
   On macOS also Close Window.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Select All, Toggle Comment, Move Line Up, Move Line Down,
-  Delete Line, Indent, Outdent, Find…, Replace…, Find in Project….
+  Delete Line, Indent, Outdent, Format Document, Format Selection, Find…, Replace…, Find in Project….
 - **View**: Command Palette…, File Tree, Soft Wrap, Line Blame, Zoom In, Zoom Out, Reset Zoom,
   Next Tab, Previous Tab, Split Right, Split Down, Focus Next Pane, Focus Previous Pane, Close Pane.
-  File Tree, Soft Wrap and Line Blame show a check mark while they are on.
-- **Go**: Go to Definition, Find References…, Rename Symbol…, Code Actions….
-- **Help**: Keyboard Shortcuts….
+  File Tree, Soft Wrap and Line Blame show a check mark while they are on. On macOS also Enter
+  Full Screen.
+- **Go**: Back, Forward, Go to Line…, Go to Symbol in File…, Go to Definition, Find References…,
+  Rename Symbol…, Code Actions….
+- **Window** (macOS): Minimize, Zoom, and the open windows.
+- **Help**: Keyboard Shortcuts…, NsVim Website, Report an Issue….
 
-The items show no keys: the keymap's own keys stay as they are.
+An item shows the shortcut that does the same in the keymap you use: `⌘ S` by Save on macOS,
+`Ctrl+S` on Windows and Linux with the classic keymap. On macOS the Neovim keymap takes the `⌘`
+shortcuts too, so its items show them. On Windows and Linux the Neovim keymap keeps Control for
+Vim, and only the keys that work in every keymap show, such as `Ctrl+Shift+P` for the command
+palette and `F1` for Keyboard Shortcuts. An item that needs a file, such as Save or Undo, is
+disabled while no file is open or Settings shows.

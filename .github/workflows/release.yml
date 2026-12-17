@@ -12,6 +12,11 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # The NSH release that builds NsVim: the repository variable NSH_VERSION (`v0.9.0`, `nightly`, ...), passed to
+  # native-shell/setup-nsh, so switching needs no commit: `gh variable set NSH_VERSION -R huacnlee/nsvim -b v0.9.1`.
+  NSH_VERSION: ${{ vars.NSH_VERSION || 'nightly' }}
+
 jobs:
   build:
     name: Build ${{ matrix.name }}
@@ -104,19 +109,9 @@ jobs:
         run: ./scripts/test-install.ps1
 
       # The NSH CLI compiles App.tsx to the bytecode the program reads (nsh/bundle.nshc).
-      - name: Install the NSH CLI
-        if: runner.os != 'Windows'
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install the NSH CLI on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:NSH_VERSION = 'nightly'
-          irm https://nsh.dev/install.ps1 | iex
-          Join-Path $env:LOCALAPPDATA 'nsh\bin' | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH_VERSION }}
 
       - name: Build the interface
         run: |
@@ -237,14 +232,16 @@ jobs:
           sha256sum --check SHA256SUMS
           rm -- *.sha256
 
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH_VERSION }}
+
       # The update manifest that NSH's updater reads from releases/latest/download/latest.json
       # (`nsh.json` `"updater"`). It lists the update archives by platform, with their SHA-256.
       - name: Write the update manifest
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
-          export PATH="$HOME/.local/bin:$PATH"
           version="${RELEASE_TAG#v}"
           test "$(ls dist/PandaDesktopNext-"$version"-*.* | wc -l)" -eq 5
           nsh update-manifest dist/PandaDesktopNext-"$version"-*.* --out dist

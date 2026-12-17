@@ -15,6 +15,11 @@ concurrency:
   group: website-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # The NSH release that builds NsVim: the repository variable NSH_VERSION (`v0.9.0`, `nightly`, ...), passed to
+  # native-shell/setup-nsh, so switching needs no commit: `gh variable set NSH_VERSION -R huacnlee/nsvim -b v0.9.1`.
+  NSH_VERSION: ${{ vars.NSH_VERSION || 'nightly' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,11 +43,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: web
-      - name: Install the NSH CLI
-        working-directory: .
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH_VERSION }}
+          components: web
       - name: Build nsvim for the web
         working-directory: .
         run: |

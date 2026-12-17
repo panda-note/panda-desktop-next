@@ -139,6 +139,10 @@ pub enum Effect {
     OpenProject(std::path::PathBuf),
     /// Show this file or folder, selected, in the system's file manager.
     Reveal(std::path::PathBuf),
+    /// Open this web page in the browser.
+    OpenUrl(String),
+    /// Hide the app, as macOS's Hide and Close Window do.
+    HideApp,
     /// Show the system's folder dialog, starting in this folder. The callback gets the folder
     /// picked, None when cancelled, or why the dialog could not show.
     ChooseFolder(std::path::PathBuf, Then<Result<Option<std::path::PathBuf>, String>>),
@@ -220,6 +224,14 @@ impl Tx {
 
     pub fn reveal(&mut self, path: std::path::PathBuf) {
         self.effects.push(Effect::Reveal(path));
+    }
+
+    pub fn hide_app(&mut self) {
+        self.effects.push(Effect::HideApp);
+    }
+
+    pub fn open_url(&mut self, url: &str) {
+        self.effects.push(Effect::OpenUrl(url.to_string()));
     }
 
     pub fn open_project(&mut self, root: std::path::PathBuf) {

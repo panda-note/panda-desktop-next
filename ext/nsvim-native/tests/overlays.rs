@@ -75,7 +75,8 @@ fn escape_and_a_press_outside_close_the_finder() -> Result<(), String> {
     app.wait_for_gone("id:picker", WAIT)?;
     typ(&mut app, &["space", "f"]);
     app.wait_for("id:picker")?;
-    app.press("id:overlay-scrim")?;
+    // A press near the scrim's top left corner, outside the finder: its center is under the finder.
+    app.press_at("id:overlay-scrim", nsh_core::geometry::Point::new(Points(4.0), Points(4.0)))?;
     app.wait_for_gone("id:picker", WAIT)?;
     // The keys go to the text again.
     typ(&mut app, &["shift+a"]);
