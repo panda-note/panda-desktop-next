@@ -68,6 +68,25 @@ fn files_with_no_grammar_have_no_runs() {
     assert!(runs(&buf, None, 0, 1)[0].is_empty());
 }
 
+/// A note the app keeps in memory has no file: the name it gives the buffer only picks the
+/// colours, and its text colours as that language.
+#[test]
+fn a_buffer_with_no_file_colours_by_the_name_the_app_gave_it() {
+    let src = "# Title\n\nA [link](https://x.dev).\n";
+    let named = Buffer::from_str(src).with_syntax("note-7.md");
+    assert!(named.path.is_none(), "the name is not a file");
+    assert!(!named.is_dirty(), "a name does not dirty the text");
+    let lines = runs(&named, named.lang_path(), 0, named.line_count());
+    assert_eq!(kind_at(&lines, 0, 2), Some(Kind::Keyword), "a heading in a note");
+    assert_eq!(kind_at(&lines, 2, 4), Some(Kind::Function), "a link in a note");
+    assert_eq!(kind_at(&lines, 2, 20), Some(Kind::Comment), "the link target");
+
+    // With no name either, nothing colours it, as before.
+    let plain = Buffer::from_str(src);
+    let lines = runs(&plain, plain.lang_path(), 0, plain.line_count());
+    assert_eq!(kind_at(&lines, 0, 2), None, "no name, no colours");
+}
+
 #[test]
 fn markdown_colours_headings_code_and_inline_marks() {
     let src = "# Title\n\nSome **bold**, *soft* and `code` with a [link](https://x.dev).\n\n```rust\nfn x() {}\n```\n- item\n\n```\nfn y() {}\n```\n";

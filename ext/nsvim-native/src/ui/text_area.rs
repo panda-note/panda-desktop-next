@@ -195,12 +195,14 @@ pub fn text_area(s: Session, keys: ElementRef, doc: Option<u64>, shown: Memo<boo
         })
         // The live area's content is `text-area`, wherever it shows.
         .child(
-            when(live, move || {
-                view()
-                    .flex_1()
-                    .test_id("text-area")
-                    .child(when(reviewing, move || review_view::diff_view(s)).otherwise(move || rows(s, slots, gutter, frame, grid, live)))
-            })
+            when(
+                move || live.get() && shown.get(),
+                move || {
+                    view().flex_1().test_id("text-area").child(
+                        when(reviewing, move || review_view::diff_view(s)).otherwise(move || rows(s, slots, gutter, frame, grid, live)),
+                    )
+                },
+            )
             .otherwise(move || view().flex_1().child(when(shown, move || rows(s, slots, gutter, frame, grid, live)))),
         )
         .child(when(move || frame.with(|f| f.empty), move || empty_state(s)))

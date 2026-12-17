@@ -1,5 +1,5 @@
-//! The command palette and the leader menu: one list of commands. The palette runs them by
-//! name, the leader menu (`SPC` in the Neovim keymap) by keys, so both hold every command.
+//! The command palette and the leader menu. The palette lists the editor's commands; the
+//! leader menu (`SPC` in the Neovim keymap) exposes only note-focused commands.
 //! `Ctrl ⇧ P` (`⇧ ⌘ P` on macOS) opens the palette in every keymap, `SPC p` and `:Commands` in
 //! the Neovim keymap. On Linux and Windows nsvim's own title bar hides the window's menu bar,
 //! and the terminal editor has no menu, so the palette must hold every item of the menu.
@@ -33,7 +33,45 @@ const fn cmd(label: &'static str, id: &'static str, leader: &'static str, vim: &
 
 /// The leader menu's groups: the key that opens one, and its name. A command whose label
 /// starts with the name and `: ` shows without that part in the group.
-pub const GROUPS: &[(char, &str)] = &[('g', "Git"), ('l', "LSP"), ('a', "Agent"), ('t', "Tab"), ('s', "Pane"), ('y', "Edit"), ('u', "UI")];
+pub const GROUPS: &[(char, &str)] = &[('y', "Edit"), ('u', "Note")];
+
+/// Commands exposed by the Space menu in Panda Note. The app still has editor internals, but
+/// note users should not see source-control, project, LSP, pane, or agent commands here.
+pub(crate) const NOTE_LEADER_COMMANDS: &[&str] = &[
+    "search-notes",
+    "new-note",
+    "new-todo",
+    "trash-note",
+    "rename-note",
+    "format-note",
+    "pin-note",
+    "archive-note",
+    "capture",
+    "today-journal",
+    "preview-note",
+    "settings",
+    "quit",
+    "keys",
+    "pop-out-note",
+    "pin-note-window",
+    "find-in-file",
+    "replace-in-file",
+    "undo",
+    "redo",
+    "cut",
+    "copy",
+    "paste",
+    "all",
+    "zoom-in",
+    "zoom-out",
+    "zoom-reset",
+    "keymap=neovim",
+    "keymap=classic",
+    "theme=dark",
+    "theme=light",
+    "theme=system",
+    "theme=toggle",
+];
 
 /// `SPC p`: the leader menu's key for the palette itself, which the palette does not list.
 pub const PALETTE_KEY: char = 'p';
@@ -51,7 +89,10 @@ pub const COMMANDS: &[Command] = &[
     cmd("Buffers…", "buffers", "b", "", ""),
     cmd("New file", "new", "u n", ":enew", ""),
     cmd("New note", "new-note", "n", "", "Mod N"),
-    cmd("New Todo", "new-todo", "T", "", ""),
+    cmd("New Todo", "new-todo", "t", "", ""),
+    cmd("Trash note", "trash-note", "d", "", ""),
+    cmd("Rename note…", "rename-note", "r", "", ""),
+    cmd("Format note", "format-note", "f", "", ""),
     cmd("Quick Capture…", "capture", "c", "", "Ctrl ⇧ Space"),
     cmd("Open today's journal", "today-journal", "j", "", "Mod ⇧ J"),
     cmd("Preview note", "preview-note", "v", "", ""),
@@ -65,7 +106,6 @@ pub const COMMANDS: &[Command] = &[
     cmd("Quit", "quit", "Q", ":qa", "Mod Q"),
     cmd("Diagnostics…", "diagnostics", "d", "", ""),
     cmd("Open settings…", "settings", ",", "", "Mod ,"),
-    cmd("App Setup…", "setup", "u S", ":Setup", ""),
     cmd("Check for updates…", "update", "u U", ":Update", ""),
     cmd("Show every key…", "keys", "?", "", "F1"),
     cmd("Git: next change", "git-next", "g n", "", ""),
@@ -117,9 +157,12 @@ pub const COMMANDS: &[Command] = &[
     cmd("Reset zoom", "zoom-reset", "u 0", "", "Mod 0"),
     cmd("Keymap: Neovim", "keymap=neovim", "u v", "", ""),
     cmd("Keymap: classic", "keymap=classic", "u c", "", ""),
-    cmd("Theme: dark", "theme=dark", "u d", "", ""),
+    cmd("Theme: dark", "theme=dark", "u D", "", ""),
     cmd("Theme: light", "theme=light", "u l", "", ""),
     cmd("Theme: follow the OS", "theme=system", "u s", "", ""),
+    cmd("Toggle dark / light", "theme=toggle", "u d", "", ""),
+    cmd("Pin note", "pin-note", "u p", "", ""),
+    cmd("Archive note", "archive-note", "u a", "", ""),
 ];
 
 /// The leader menu of `group` (`None`: the top level): key, label, and whether it opens a group.
@@ -127,7 +170,7 @@ pub fn leader_menu(group: Option<char>) -> Vec<(char, String, bool)> {
     let mut out = Vec::new();
     match group {
         None => {
-            for c in COMMANDS {
+            for c in COMMANDS.iter().filter(|c| NOTE_LEADER_COMMANDS.contains(&c.id)) {
                 if let [k] = c.leader.chars().collect::<Vec<_>>()[..] {
                     out.push((k, c.label.to_string(), false));
                     if k == 'f' {
@@ -139,7 +182,7 @@ pub fn leader_menu(group: Option<char>) -> Vec<(char, String, bool)> {
         }
         Some(g) => {
             let name = GROUPS.iter().find(|x| x.0 == g).map_or("", |x| x.1);
-            for c in COMMANDS {
+            for c in COMMANDS.iter().filter(|c| NOTE_LEADER_COMMANDS.contains(&c.id)) {
                 if let Some(k) = c.leader.strip_prefix(g).and_then(|r| r.strip_prefix(' ')).and_then(|r| r.chars().next()) {
                     out.push((k, short_label(c.label, name), false));
                 }
@@ -151,16 +194,29 @@ pub fn leader_menu(group: Option<char>) -> Vec<(char, String, bool)> {
 
 /// The command that leader key `key` runs in `group`.
 pub fn leader_command(group: Option<char>, key: char) -> Option<&'static Command> {
+    // `SPC T` was the original binding; keep it as an alias for `SPC t`.
+    if group.is_none() && key == 'T' {
+        return COMMANDS.iter().find(|c| c.id == "new-todo" && NOTE_LEADER_COMMANDS.contains(&c.id));
+    }
+    // Vim's `=` formats; `SPC =` stays a second binding of `SPC f` for the same command.
+    if group.is_none() && key == '=' {
+        return COMMANDS.iter().find(|c| c.id == "format-note" && NOTE_LEADER_COMMANDS.contains(&c.id));
+    }
     let path = match group {
         Some(g) => format!("{g} {key}"),
         None => key.to_string(),
     };
-    COMMANDS.iter().find(|c| c.leader == path)
+    COMMANDS.iter().find(|c| NOTE_LEADER_COMMANDS.contains(&c.id) && c.leader == path)
 }
 
 /// Only the commands that act on the note or its floating window.
 pub(crate) fn floating_leader_item(group: Option<char>, key: char) -> bool {
-    matches!((group, key), (None, 'o' | 'w' | 'u') | (Some('u'), 't'))
+    matches!(
+        (group, key),
+        (None, 'v' | 'f' | '=' | ',' | 'Q' | '?')
+            | (Some('y'), 'f' | 's' | 'u' | 'r' | 'x' | 'y' | 'p' | 'a')
+            | (Some('u'), 'o' | 't' | '+' | '-' | '0' | 'd' | 'l' | 's' | 'v' | 'c')
+    )
 }
 
 /// `Git: next change` in the Git group is `Next change`.
@@ -263,7 +319,12 @@ impl App {
             "new" => Action::NewBuffer,
             "new-note" => return self.panda_create_memo(),
             "new-todo" => return self.panda_compose_todo(),
-            "search-notes" | "capture" | "pop-out-note" | "pin-note-window" => return self.panda_queue_ui(id),
+            "trash-note" => return self.panda_trash_active_memo(),
+            "rename-note" => return self.panda_prompt_note_title(tx),
+            "format-note" => return self.panda_format_note(),
+            "pin-note" | "archive-note" => return self.panda_toggle_active_memo_flag(id == "pin-note"),
+            "theme=toggle" => return self.panda_queue_ui("toggle-theme"),
+            "search-notes" | "capture" | "pop-out-note" | "pin-note-window" | "toggle-todos" => return self.panda_queue_ui(id),
             "preview-note" => return self.panda_queue_ui("preview"),
             "today-journal" => return self.panda_open_today(),
             "show-menus" => {

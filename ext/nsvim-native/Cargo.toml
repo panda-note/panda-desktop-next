@@ -37,6 +37,9 @@ reqwest = { package = "zed-reqwest", version = "0.12.15-zed", git = "https://git
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# CommonMark parser + formatter for the optional format-on-save of note Markdown. No CLI,
+# syntax highlighting or emoji features: only AST parse and `format_commonmark`.
+comrak = { version = "1", default-features = false }
 
 # The workers that walk and watch the disk, and the log. The web build has none of them.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

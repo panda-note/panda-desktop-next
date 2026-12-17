@@ -14,13 +14,13 @@ use nsh_core::keymap::Keystroke;
 pub struct SinkText {
     sent: String,
     composing: bool,
-    pending: String,
+    pending: Option<String>,
 }
 
 impl SinkText {
     /// The input's text changed to `text`: what was typed, empty while composing.
     pub fn changed(&mut self, text: &str) -> String {
-        self.pending = text.to_owned();
+        self.pending = Some(text.to_owned());
         if self.composing { String::new() } else { self.take() }
     }
 
@@ -36,14 +36,23 @@ impl SinkText {
     }
 
     fn take(&mut self) -> String {
-        let text = std::mem::take(&mut self.pending);
-        let common = self.sent.char_indices().zip(text.chars()).find(|((_, a), b)| a != b).map(|((i, _), _)| i);
-        let common = common.unwrap_or_else(|| self.sent.len().min(text.len()));
-        // A change that only deletes types nothing: Backspace is a key the editor took.
-        let typed = text[common..].to_owned();
+        // Cancelling a composition can end it without a text change.
+        let Some(text) = self.pending.take() else {
+            return String::new();
+        };
+        let typed = inserted(&self.sent, &text).to_owned();
         self.sent = text;
         typed
     }
+}
+
+/// Exclude the unchanged prefix and suffix when the IME edits inside the hidden input.
+fn inserted<'a>(old: &str, new: &'a str) -> &'a str {
+    let start = old.char_indices().zip(new.chars()).find(|((_, a), b)| a != b).map(|((i, _), _)| i);
+    let start = start.unwrap_or_else(|| old.len().min(new.len()));
+    let (old_rest, new_rest) = (&old[start..], &new[start..]);
+    let end = old_rest.chars().rev().zip(new_rest.chars().rev()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+    &new_rest[..new_rest.len() - end]
 }
 
 /// Whether `k` types text into the hidden input: a character with no modifier but Shift.
@@ -149,6 +158,20 @@ mod tests {
         // The commit is reported only with the composition's end.
         assert_eq!(sent(&[Err(true), Ok("ni"), Err(false)]), ["ni"]);
         assert_eq!(sent(&[Err(true), Ok("zhong"), Ok("中文"), Err(false)]), ["中文"]);
+    }
+
+    #[test]
+    fn cancelling_a_composition_does_not_replay_previous_text() {
+        let ev = [Ok("已输入的一段文字"), Err(true), Err(false), Ok("已输入的一段文字新")];
+        assert_eq!(sent(&ev), ["已输入的一段文字", "新"]);
+        // An actual empty text update still resets the baseline.
+        assert_eq!(sent(&[Ok("abc"), Ok(""), Ok("abc")]), ["abc", "abc"]);
+    }
+
+    #[test]
+    fn committing_inside_the_input_does_not_replay_the_suffix() {
+        let ev = [Ok("你好"), Err(true), Ok("你中好"), Err(false)];
+        assert_eq!(sent(&ev), ["你好", "中"]);
     }
 
     #[test]

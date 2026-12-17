@@ -37,6 +37,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
     let dark_palette = s.view(|a| ui::palette(a, true));
     let alpha = s.view(|a| opacity(&a.cfg));
     let theme_mode = s.view(|a| crate::theme::Source::parse(&ui::theme_config(a).mode));
+    let palette_mode = s.view(|a| crate::theme::Source::parse(&ui::theme_config(a).mode));
     effect(move || {
         use crate::theme::Source;
         use nsh_core::platform::Appearance;
@@ -47,7 +48,12 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
         });
     });
     effect(move || {
-        let mut p = if dark() { dark_palette.get() } else { light.get() };
+        let is_dark = match palette_mode.get() {
+            crate::theme::Source::Dark => true,
+            crate::theme::Source::Light => false,
+            crate::theme::Source::System => dark(),
+        };
+        let mut p = if is_dark { dark_palette.get() } else { light.get() };
         // Below full opacity, the background lets the desktop and its blur show through.
         p.bg = p.bg.alpha(p.bg.a * alpha.get());
         set_tokens(ui::style::tokens(&p));
@@ -81,8 +87,7 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
     s.start();
     crate::ui::popups::host_events(s);
     if !crate::terminal() {
-        // The menu follows the keymap and Settings, which decide the shortcut of Close Window,
-        // and the state of View's check marks, however it changes: a key, the palette or the menu.
+        // The menu follows the keymap and Settings, which decide the shortcut of Close Window.
         let menu_keys = s.view(|a| a.app_menu_state());
         effect(move || {
             menu_keys.get();
@@ -121,7 +126,13 @@ pub fn Workspace(props: WorkspaceProps) -> impl IntoElement {
             if was_focused && !focused {
                 s.update(|a, _| a.editor_window_focus(false, false));
             }
-            if focused && !was_focused && !s.read(|a| a.key_focus) {
+            if focused && !was_focused {
+                // The note's window comes forward: the keys are the note's again, even while a
+                // Quick Capture window stays open over it.
+                s.update(|a, _| {
+                    a.editor_window_focus(false, true);
+                    a.panda_capture_focus(false);
+                });
                 keys.focus();
             }
             was.set(focused);
@@ -138,29 +149,57 @@ pub fn FloatingEditor(props: WorkspaceProps) -> impl IntoElement {
     let (s, _) = super::current();
     let keys = element_ref();
     let win = current_window();
-    super::FLOATING.with(|floating| *floating.borrow_mut() = Some((keys, false)));
+    let id = FLOATING_EDITOR_ID.to_string();
+    super::add_surface(id.clone(), keys);
     {
         let win = win.clone();
+        let id = id.clone();
         effect(move || {
             let focused = win.state().is_some_and(|state| state.focused);
-            let changed = super::FLOATING.with(|floating| {
-                let mut floating = floating.borrow_mut();
-                let changed = focused != floating.is_some_and(|(_, was)| was);
-                *floating = Some((keys, focused));
-                changed
-            });
-            if changed {
+            if super::set_surface_focused(&id, focused) {
                 s.update(|a, _| a.editor_window_focus(true, focused));
-            }
-            if changed && focused {
-                keys.focus();
+                if focused {
+                    keys.focus();
+                }
             }
         });
     }
     cleanup(move || {
-        super::FLOATING.with(|floating| *floating.borrow_mut() = None);
+        super::remove_surface(&id);
         s.update(|a, _| a.editor_window_focus(true, false));
         s.menus.dismiss_floating(s);
+    });
+    editor_surface(s, keys, props.children, win, true)
+}
+
+/// A second window that writes with the editor's keys, but is no note: the Quick Capture
+/// panel. Its buffer is a scratch one (`App::panda_bind_capture`), and its keys are its own, so
+/// vim on it changes nothing in the note the main window has open.
+#[component]
+pub fn CaptureEditor(props: WorkspaceProps) -> impl IntoElement {
+    let (s, _) = super::current();
+    let keys = element_ref();
+    let win = current_window();
+    let id = win.id().to_string();
+    super::add_surface(id.clone(), keys);
+    {
+        let win = win.clone();
+        let id = id.clone();
+        effect(move || {
+            let focused = win.state().is_some_and(|state| state.focused);
+            if !super::set_surface_focused(&id, focused) || !focused {
+                // Losing the focus keeps the capture: Escape leaves Insert mode and a dialog may
+                // open over the window, and neither should hand the keys to the note.
+                return;
+            }
+            s.update(|a, _| a.panda_capture_focus(true));
+            keys.focus();
+        });
+    }
+    // Closing the window gives the keys back to the note before the buffer goes.
+    cleanup(move || {
+        super::remove_surface(&id);
+        s.update(|a, _| a.panda_capture_focus(false));
     });
     editor_surface(s, keys, props.children, win, true)
 }
@@ -216,7 +255,14 @@ fn editor_surface(s: Session, keys: ElementRef, children: Prop<Children>, win: W
 /// type text are captured and go to the editor as before; nothing is captured while an input
 /// method composes, whose keys (Backspace, Enter, the arrows) are its own. It sits at the
 /// cursor, one row tall, so the input method's candidates show by the cursor. Not in a terminal.
-fn text_sink(s: Session, keys: ElementRef, focused: Signal<bool>, root_at: Signal<(f32, f32)>, win: WindowRef, floating: bool) -> AnyElement {
+fn text_sink(
+    s: Session,
+    keys: ElementRef,
+    focused: Signal<bool>,
+    root_at: Signal<(f32, f32)>,
+    win: WindowRef,
+    floating: bool,
+) -> AnyElement {
     use editor::editor::{KeyCode, KeyInput};
     use std::{cell::RefCell, rc::Rc};
 

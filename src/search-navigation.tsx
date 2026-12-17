@@ -3,6 +3,7 @@ import { effect, keymap, signal, View, type ContextMenuEvent, type ViewRef } fro
 export function searchNavigation(
   results: () => readonly { id: string }[],
   select: (id: string) => void,
+  onEmpty?: () => void,
 ) {
   const chosen = signal("");
   const active = signal(false);
@@ -32,6 +33,7 @@ export function searchNavigation(
       keymap.bind("enter", () => {
         const id = selectedId();
         if (id) select(id);
+        else onEmpty?.();
       }, { when: "always", forFocus: true }),
     ];
     return () => stop.forEach((off) => off());

@@ -59,6 +59,7 @@ fn the_tree_keeps_its_keys_and_passes_ctrl_shortcuts_on() {
     assert!(f.check(|a| picking(a, PickKind::Files)), "Ctrl P finds a file while the tree has focus");
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn settings_keeps_the_window_shortcuts_out_and_ctrl_w_closes_it() {
     let dir = common::scratch();

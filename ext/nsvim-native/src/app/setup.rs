@@ -1,6 +1,7 @@
 //! First launch: pick keys, mouse, look and terminal integration, then open the editor.
-//! `:Setup` (and `App Setup…` in the palette and the app menu) shows it again later, from
-//! the current config, to change the picks. The choices land in config.toml. Terminal integration runs only what the user leaves on,
+//! The app keeps it for that first run (`App::open_setup` runs it again from the current
+//! config); no menu entry or palette command lists it, so Panda Note never offers it.
+//! The choices land in config.toml. Terminal integration runs only what the user leaves on,
 //! and shows each command before it runs.
 
 use std::path::PathBuf;
@@ -414,7 +415,7 @@ impl App {
         let m = if mac { "⌘" } else { "Ctrl" };
         let tip = if self.is_vim() {
             let l = if self.ed.vim.leader == ' ' { "SPC" } else { "\\" };
-            format!("{l} for keys, {l} f to find a file, :Settings for settings, :Setup to run this again")
+            format!("{l} for keys, {l} f to find a file, :Settings for settings")
         } else {
             format!("{m} P finds a file, {m} ⇧ P runs a command, {m} , opens settings")
         };

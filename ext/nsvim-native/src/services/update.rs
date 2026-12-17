@@ -151,7 +151,7 @@ pub fn helper(at: &Installed, pid: u32, exe: &Path) -> (String, Vec<String>) {
         Installed::Unix { dir } => {
             let script = format!(
                 "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; \
-                 curl -fsSL {INSTALL_SH} | NSVIM_INSTALL_DIR=\"$2\" sh && exec \"$3\""
+                 curl -fsSL --proto '=https' --tlsv1.2 {INSTALL_SH} | NSVIM_INSTALL_DIR=\"$2\" sh && exec \"$3\""
             );
             let args = vec![
                 "-c".into(),
@@ -203,7 +203,7 @@ mod run {
     /// Asks GitHub with `curl`, which macOS, Linux and Windows 10 and later all have.
     fn fetch() -> Result<String, String> {
         let out = crate::services::cmd::command("curl")
-            .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json", LATEST])
+            .args(["-fsSL", "--proto", "=https", "--tlsv1.2", "--max-time", "20", "-H", "Accept: application/vnd.github+json", LATEST])
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("update check: curl: {e}"))?;

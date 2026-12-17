@@ -37,15 +37,6 @@ fn item(id: &str, label: &str) -> Entry {
     Entry::Item(id.to_string(), label.to_string())
 }
 
-fn check(id: &str, label: &str, on: bool) -> Entry {
-    Entry::Check(id.to_string(), label.to_string(), on)
-}
-
-/// The id of a recent project's item.
-fn recent_id(root: &std::path::Path) -> String {
-    format!("recent:{}", root.display())
-}
-
 impl App {
     /// The shortcut of macOS's Close Window: `⌘ W` as in every Mac app, unless something in the
     /// window takes it (the classic keymap closes the tab with it, Settings closes itself).
@@ -54,35 +45,19 @@ impl App {
         if self.ed.keymap == editor::editor::Keymap::Vim && !self.on_settings { "mod+w" } else { "mod+shift+w" }
     }
 
-    /// What the menu bar shows that the app's state changes: Close Window's shortcut and the
-    /// check marks of View. The menu bar is made again when it changes.
-    pub fn app_menu_state(&self) -> (&'static str, bool, bool, bool) {
-        (self.close_window_key(), self.tree.show, self.cfg.editor.wrap, self.blame)
+    /// The menu changes when the Close Window shortcut changes.
+    pub fn app_menu_state(&self) -> &'static str {
+        self.close_window_key()
     }
 
-    /// The menus, with `recent` as the projects of File › Open Recent. `mac` adds the Mac's
-    /// window items: Hide, Hide Others, Show All, and Close Window, which hides the app and
-    /// does not quit it.
-    pub fn app_menu(&self, recent: &[PathBuf], mac: bool) -> Vec<Entry> {
-        let mut open_recent: Vec<Entry> = recent.iter().map(|r| Entry::Item(recent_id(r), super::project::shown(r))).collect();
-        if open_recent.is_empty() {
-            open_recent.push(item("none", "No recent projects"));
-        }
+    /// The note-focused menus. `mac` adds the Mac's window items: Hide, Hide Others, Show All,
+    /// and Close Window, which hides the app and does not quit it.
+    pub fn app_menu(&self, _recent: &[PathBuf], mac: bool) -> Vec<Entry> {
         let mut file = vec![
-            item("cmd:new", "New File"),
             item("cmd:capture", "Quick Capture…"),
+            item("cmd:new-note", "New Note"),
+            item("cmd:new-todo", "New Todo"),
             Entry::Separator,
-            item("cmd:project", "Open Project…"),
-            item("folder", "Open Folder…"),
-            Entry::Menu("Open Recent".into(), open_recent),
-            Entry::Separator,
-            item("cmd:find", "Find File…"),
-            Entry::Separator,
-            item("cmd:save", "Save"),
-            item("cmd:save-all", "Save All"),
-            Entry::Separator,
-            item("cmd:close", "Close Tab"),
-            item("cmd:reopen", "Reopen Closed Tab"),
         ];
         if mac {
             file.push(Entry::Hide("Close Window".into(), Some(self.close_window_key().into())));
@@ -96,54 +71,29 @@ impl App {
             item("edit:paste", "Paste"),
             item("edit:all", "Select All"),
             Entry::Separator,
-            item("edit:comment", "Toggle Comment"),
-            item("edit:line-up", "Move Line Up"),
-            item("edit:line-down", "Move Line Down"),
-            item("edit:delete-line", "Delete Line"),
-            item("edit:indent", "Indent"),
-            item("edit:outdent", "Outdent"),
-            Entry::Separator,
-            item("cmd:format", "Format Document"),
-            item("cmd:format-selection", "Format Selection"),
-            Entry::Separator,
-            item("cmd:find-in-file", "Find…"),
-            item("cmd:replace-in-file", "Replace…"),
-            item("cmd:grep", "Find in Project…"),
+            item("cmd:find-in-file", "Find in Note…"),
+            item("cmd:replace-in-file", "Replace in Note…"),
         ];
         let view = vec![
-            item("cmd:palette", "Command Palette…"),
-            check("cmd:tree", "File Tree", self.tree.show),
-            check("cmd:wrap", "Soft Wrap", self.cfg.editor.wrap),
-            check("cmd:git-blame", "Line Blame", self.blame),
+            item("cmd:preview-note", "Preview Note"),
+            item("cmd:pop-out-note", "Open Note in Floating Window"),
+            item("cmd:pin-note-window", "Pin Note Window"),
             Entry::Separator,
             item("cmd:zoom-in", "Zoom In"),
             item("cmd:zoom-out", "Zoom Out"),
             item("cmd:zoom-reset", "Reset Zoom"),
             Entry::Separator,
-            item("cmd:next", "Next Tab"),
-            item("cmd:prev", "Previous Tab"),
-            Entry::Separator,
-            item("cmd:split-right", "Split Right"),
-            item("cmd:split-down", "Split Down"),
-            item("cmd:pane-next", "Focus Next Pane"),
-            item("cmd:pane-prev", "Focus Previous Pane"),
-            item("cmd:pane-close", "Close Pane"),
+            item("cmd:theme=light", "Light Theme"),
+            item("cmd:theme=dark", "Dark Theme"),
+            item("cmd:theme=system", "Follow System Theme"),
         ];
-        let go = vec![
-            item("cmd:back", "Back"),
-            item("cmd:forward", "Forward"),
-            Entry::Separator,
-            item("cmd:line", "Go to Line…"),
-            item("cmd:symbols", "Go to Symbol in File…"),
-            Entry::Separator,
-            item("edit:definition", "Go to Definition"),
-            item("edit:references", "Find References…"),
-            item("edit:rename", "Rename Symbol…"),
-            item("edit:actions", "Code Actions…"),
-        ];
+        let go = vec![item("cmd:search-notes", "Search All Notes…"), item("cmd:today-journal", "Open Today's Journal")];
         let help = vec![item("cmd:keys", "Keyboard Shortcuts…")];
-        let mut app = vec![item("cmd:settings", "Settings…"), item("cmd:setup", "App Setup…"), Entry::Separator];
-        app.insert(0, item("cmd:update", "Check for Updates…"));
+        let mut app = vec![
+            item("cmd:settings", "Settings…"),
+            item("cmd:update", "Check for Updates…"),
+            Entry::Separator,
+        ];
         if mac {
             app.extend([Entry::Hide("Hide Panda Note".into(), None), Entry::HideOthers, Entry::ShowAll, Entry::Separator]);
         }

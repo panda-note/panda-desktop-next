@@ -8,7 +8,7 @@ use editor::editor::{Doc, KeyCode, KeyInput, Keymap, Mode, VisualKind};
 
 use super::App;
 use super::fx::{Effect, Tx};
-use super::palette::{COMMANDS, Command, GROUPS, PALETTE_KEY, leader_command, leader_menu};
+use super::palette::{COMMANDS, Command, GROUPS, NOTE_LEADER_COMMANDS, PALETTE_KEY, leader_command, leader_menu};
 use super::picker::PickKind;
 use super::{Overlay, Screen};
 
@@ -86,6 +86,53 @@ fn each_row_shows_the_keys_of_the_active_keymap() {
 }
 
 #[test]
+fn space_f_formats_the_open_note_with_equals_as_an_alias() {
+    for key in ['f', '='] {
+        let cmd = leader_command(None, key).unwrap_or_else(|| panic!("SPC {key} is the note formatter"));
+        assert_eq!(cmd.id, "format-note", "SPC {key}");
+    }
+    assert!(NOTE_LEADER_COMMANDS.contains(&"format-note"), "the note menu lists it");
+    // `Find file…` owns `SPC f` in the editor keymap, but the note menu never shows it.
+    assert!(!NOTE_LEADER_COMMANDS.contains(&"find"), "so the two do not collide in a note");
+}
+
+#[test]
+fn format_note_rewrites_the_draft_and_the_source_buffer() {
+    let mut a = with_doc(Keymap::Vim, "");
+    // A test instance keeps the local draft out of the real one's folder.
+    a.panda.server_url = "http://format-note.test/panda/api/v1".into();
+    a.panda.active = Some(super::panda::ActiveMemo { id: "note-format-test".into(), ..Default::default() });
+    a.panda.draft_markdown = "第一段\n\n\n第二段".into();
+    a.panda.saved_text = a.panda.draft_markdown.clone();
+    a.panda_bind_editor_doc();
+    let mut tx = Tx::new();
+    a.run_command("format-note", &mut tx);
+    assert!(a.panda.draft_markdown.ends_with('\n'), "a trailing newline: {:?}", a.panda.draft_markdown);
+    assert!(!a.panda.draft_markdown.contains("\n\n\n"), "one blank line between blocks: {:?}", a.panda.draft_markdown);
+    assert_eq!(a.ed.buf().text(), a.panda.draft_markdown, "the Source view shows what a save keeps");
+    assert_eq!(a.panda.status, "Formatted");
+}
+
+#[test]
+fn only_an_explicit_save_formats_the_note() {
+    use editor::editor::Action;
+    let mut a = with_doc(Keymap::Vim, "");
+    a.panda.server_url = "http://format-note.test/panda/api/v1".into();
+    a.panda.active = Some(super::panda::ActiveMemo { id: "note-save-test".into(), ..Default::default() });
+    a.panda.draft_markdown = "第一段\n\n\n第二段".into();
+    a.panda.saved_text = a.panda.draft_markdown.clone();
+    a.panda_bind_editor_doc();
+    // Autosave keeps the text exactly as typed: rewriting the buffer between keystrokes makes the
+    // caret jump and the note impossible to edit.
+    a.panda_autosave();
+    assert!(a.panda.draft_markdown.contains("\n\n\n"), "autosave must not format: {:?}", a.panda.draft_markdown);
+    let mut tx = Tx::new();
+    a.run_actions(vec![Action::Save(None)], &mut tx);
+    assert!(a.panda.draft_markdown.ends_with('\n'), "a save formats: {:?}", a.panda.draft_markdown);
+    assert!(!a.panda.draft_markdown.contains("\n\n\n"), "one blank line between blocks: {:?}", a.panda.draft_markdown);
+}
+
+#[test]
 fn ids_and_labels_are_unique() {
     for (i, c) in COMMANDS.iter().enumerate() {
         let Command { label, id, .. } = c;
@@ -139,7 +186,7 @@ fn open_folder_asks_the_system_for_a_folder() {
 #[test]
 fn the_leader_menu_and_the_palette_hold_the_same_commands() {
     // Every palette command has leader keys, and those keys find it.
-    for c in COMMANDS {
+    for c in COMMANDS.iter().filter(|c| NOTE_LEADER_COMMANDS.contains(&c.id)) {
         let keys: Vec<char> = c.leader.chars().filter(|&k| k != ' ').collect();
         let found = match keys[..] {
             [k] => leader_command(None, k),
@@ -166,7 +213,7 @@ fn the_leader_menu_and_the_palette_hold_the_same_commands() {
             seen += 1;
         }
     }
-    assert_eq!(seen, COMMANDS.len(), "the menu shows every command once");
+    assert_eq!(seen, NOTE_LEADER_COMMANDS.len(), "the menu shows every note command once");
 }
 
 #[test]
@@ -178,9 +225,7 @@ fn each_leader_menu_has_one_command_per_key() {
             assert!(menu[i + 1..].iter().all(|o| o.0 != *k), "{k} ({label}) shows twice");
         }
     }
-    // A group drops its name from the labels.
-    let git = leader_menu(Some('g'));
-    assert!(git.iter().any(|(k, l, _)| *k == 'n' && l == "Next change"), "{git:?}");
+    assert_eq!(GROUPS, &[('y', "Edit"), ('u', "Note")]);
 }
 
 #[test]
@@ -195,8 +240,8 @@ fn leader_keys_run_the_palette_commands() {
     }
     assert_eq!(a.ed.buf().slice(0, 3), "abc", "SPC y u undoes");
     key(&mut a, KeyInput::ch(' '));
-    key(&mut a, KeyInput::ch('b'));
-    assert!(matches!(&a.overlay, Overlay::Pick(p) if p.kind == PickKind::Buffers), "SPC b");
+    key(&mut a, KeyInput::ch('?'));
+    assert!(matches!(&a.overlay, Overlay::Pick(p) if p.kind == PickKind::Keys), "SPC ?");
 }
 
 #[test]
@@ -209,4 +254,90 @@ fn spc_j_opens_the_journal_command() {
     }
     assert_eq!(a.panda.ui_command, "instance", "the journal asks for an instance when disconnected");
     assert!(matches!(a.overlay, Overlay::None));
+}
+
+#[test]
+fn both_cases_of_the_new_todo_leader_open_the_composer() {
+    assert_eq!(leader_command(None, 't').map(|c| c.id), Some("new-todo"));
+    assert_eq!(leader_command(None, 'T').map(|c| c.id), Some("new-todo"), "the old binding stays an alias");
+
+    for ch in ['t', 'T'] {
+        let mut a = with_doc(Keymap::Vim, "abc\n");
+        a.panda.connected = true;
+        for k in [' ', ch] {
+            key(&mut a, KeyInput::ch(k));
+        }
+        assert!(a.panda.showing_todos, "SPC {ch} opens the task workspace");
+        assert_eq!(a.panda.todo_composer_seq, 1, "SPC {ch} asks the composer for focus");
+    }
+}
+
+#[test]
+fn spc_d_trashes_the_open_note() {
+    use super::panda::ActiveMemo;
+
+    let mut a = app(Keymap::Vim);
+    a.panda.connected = true;
+    a.panda.active = Some(ActiveMemo { id: "memo-1".into(), ..Default::default() });
+    for ch in [' ', 'd'] {
+        key(&mut a, KeyInput::ch(ch));
+    }
+    assert!(a.panda.loading, "the note was sent to the trash");
+
+    let mut a = app(Keymap::Vim);
+    for ch in [' ', 'd'] {
+        key(&mut a, KeyInput::ch(ch));
+    }
+    assert_eq!(a.panda.status, "No note to trash");
+}
+
+#[test]
+fn spc_tab_toggles_the_note_workspaces() {
+    let mut a = app(Keymap::Vim);
+    key(&mut a, KeyInput::ch(' '));
+    key(&mut a, KeyInput::plain(KeyCode::Tab));
+    assert_eq!(a.panda.ui_command, "toggle-todos");
+    assert_eq!(a.panda.ui_command_seq, 1);
+}
+
+#[test]
+fn note_leader_has_rename_pin_archive_and_theme_toggle() {
+    assert_eq!(leader_command(None, 'r').map(|c| c.id), Some("rename-note"));
+    assert_eq!(leader_command(Some('u'), 'p').map(|c| c.id), Some("pin-note"));
+    assert_eq!(leader_command(Some('u'), 'a').map(|c| c.id), Some("archive-note"));
+    assert_eq!(leader_command(Some('u'), 'd').map(|c| c.id), Some("theme=toggle"));
+    // Explicit dark moved off `u d` so the toggle can take the memorable key.
+    assert_eq!(leader_command(Some('u'), 'D').map(|c| c.id), Some("theme=dark"));
+}
+
+#[test]
+fn spc_u_d_asks_the_front_end_to_flip_the_theme() {
+    let mut a = app(Keymap::Vim);
+    for k in [' ', 'u', 'd'] {
+        key(&mut a, KeyInput::ch(k));
+    }
+    assert_eq!(a.panda.ui_command, "toggle-theme");
+}
+
+#[test]
+fn pin_and_archive_need_an_open_note_and_avoid_todos() {
+    use super::panda::ActiveMemo;
+
+    // No note open: nothing happens beyond a status hint.
+    let mut a = app(Keymap::Vim);
+    for k in [' ', 'u', 'p'] {
+        key(&mut a, KeyInput::ch(k));
+    }
+    assert_eq!(a.panda.status, "No note to pin");
+
+    // In the Todos workspace the same key does not touch the note: no status change, no request.
+    let mut a = app(Keymap::Vim);
+    a.panda.active = Some(ActiveMemo { id: "memo-1".into(), ..Default::default() });
+    a.panda.showing_todos = true;
+    let before = a.panda.status.clone();
+    for k in [' ', 'u', 'a'] {
+        key(&mut a, KeyInput::ch(k));
+    }
+    assert_eq!(a.panda.status, before, "the task workspace has no note to archive");
+    assert!(!a.panda.loading, "no archive request was sent");
 }

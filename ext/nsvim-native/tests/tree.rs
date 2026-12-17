@@ -22,6 +22,7 @@ fn eighty() -> (tempfile::TempDir, common::Flow) {
 
 /// Rows keep their place on screen while a scroll changes their files. A press after a scroll
 /// must open the file that the row shows now.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_press_after_a_scroll_opens_the_file_under_it() {
     let (_dir, mut f) = eighty();
@@ -41,6 +42,7 @@ fn a_press_after_a_scroll_opens_the_file_under_it() {
 }
 
 /// A press on a folder opens it and gives the keyboard to the tree, so file keys work next.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_press_on_a_folder_gives_the_keyboard_to_the_tree() {
     let dir = common::scratch();
@@ -60,6 +62,7 @@ fn a_press_on_a_folder_gives_the_keyboard_to_the_tree() {
 }
 
 /// The edge keeps the width in the config on release, and stops at 160 and 640 points.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_drag_on_the_edge_keeps_the_width_between_its_limits() {
     let (_dir, mut f) = eighty();
@@ -88,6 +91,7 @@ fn a_drag_on_the_edge_keeps_the_width_between_its_limits() {
 
 /// `:split` puts a pane below the other, and the pane with the keys is half as tall as the
 /// tree. The tree fits its rows to its own height, so no empty space shows at its bottom.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_split_below_leaves_the_tree_full_of_rows() {
     let (_dir, mut f) = eighty();

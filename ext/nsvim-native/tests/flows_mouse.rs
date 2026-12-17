@@ -45,6 +45,7 @@ fn a_drag_near_the_bottom_selects_what_is_under_the_pointer() {
     assert_eq!(f.read(|a| a.ed.cursor().line), top + row as usize, "the cursor is on the row under the pointer");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn right_click_opens_the_menu_and_copy_takes_the_selection() {
     let src: String = (0..100).map(|i| format!("row {i}\n")).collect();
@@ -59,6 +60,7 @@ fn right_click_opens_the_menu_and_copy_takes_the_selection() {
     assert_eq!(f.read(|a| a.ed.mode), Mode::Normal);
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_middle_click_closes_a_clean_tab() {
     let dir = common::scratch();
@@ -76,6 +78,7 @@ fn a_middle_click_closes_a_clean_tab() {
 /// The files are plain text: a Rust file starts rust-analyzer, whose messages ("started", or
 /// "exited before it started" where it is not installed) arrive on their own time and only add
 /// noise to this test.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_middle_click_on_a_dirty_tab_asks_and_cancel_keeps_it() {
     let dir = common::scratch();
@@ -102,6 +105,7 @@ fn a_middle_click_on_a_dirty_tab_asks_and_cancel_keeps_it() {
 
 /// A right-click on a tab opens its menu. Close others there closes every other clean tab,
 /// and the tab shows.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_right_click_on_a_tab_opens_its_menu_and_close_others_keeps_it() {
     let dir = common::scratch();
@@ -121,6 +125,7 @@ fn a_right_click_on_a_tab_opens_its_menu_and_close_others_keeps_it() {
 }
 
 /// After a click on a tab, the keys go to the editor again.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_click_on_a_tab_gives_the_keys_back_to_the_editor() {
     let dir = common::scratch();
@@ -139,6 +144,7 @@ fn a_click_on_a_tab_gives_the_keys_back_to_the_editor() {
 
 /// The wheel over the tree scrolls it a row per 22 points, adds up a trackpad's small steps
 /// and leaves the keyboard row alone. Keys bring the keyboard row back on screen.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_wheel_scrolls_the_tree_and_keys_bring_the_row_back() {
     // The open file is outside the project, so `SPC e` reveals no row and

@@ -3,7 +3,8 @@
 // gives what it shows (`Cmdline` in nsvim-native).
 
 import { effect, signal, Text, View } from "nsh";
-import { Cmdline, type CommandState, Shell, Status, type StatusState } from "nsvim-native";
+import { Menu, MenuItem } from "nsh/base";
+import { Cmdline, type CommandState, Panda, Shell, Status, type StatusState } from "nsvim-native";
 import { type FontState, Line, useFont } from "./font";
 import { ModeBadge } from "./status-line";
 
@@ -75,10 +76,35 @@ export function CommandLine(props: {
           </View>
         </If>
         <If when={!!props.saveStatus}>
-          <Text class={`w-44 max-w-[45%] shrink-0 truncate border-l border-border pl-2 text-right text-xs ${props.saveConflict || props.saveStatus === "Save failed" ? "text-destructive" : "text-muted-foreground"}`}
-            testID="panda-note-save-status">
-            {`Autosave · ${props.saveStatus}`}
-          </Text>
+          <If when={props.saveConflict} else={
+            <Text class={`w-44 max-w-[45%] shrink-0 truncate border-l border-border pl-2 text-right text-xs ${props.saveStatus === "Save failed" ? "text-destructive" : "text-muted-foreground"}`}
+              testID="panda-note-save-status">
+              {`Autosave · ${props.saveStatus}`}
+            </Text>
+          }>
+            <Menu
+              placement="top"
+              align="end"
+              offset={4}
+              popupClass="p-[4px] rounded-(--radius) bg-muted border border-border shadow-lg"
+              popupStyle={{ width: 260 }}
+              onClose={() => Shell.focusKeys()}
+              trigger={
+                <View role="button" accessibilityLabel="Resolve sync conflict" testID="panda-note-resolve-conflict"
+                  class="w-44 max-w-[45%] shrink-0 cursor-pointer truncate border-l border-border pl-2 text-right text-xs text-destructive hover:bg-destructive/10">
+                  <Text class="truncate text-right text-xs text-destructive">{`Autosave · ${props.saveStatus}`}</Text>
+                </View>
+              }>
+              <MenuItem class="flex-row h-[24px] px-[8px] rounded-(--radius) items-center hover:bg-surface-raised focus:bg-surface-raised"
+                onSelect={() => Panda.resolveConflict(true)}>
+                <Text class="flex-1 text-sm text-foreground">Use my version</Text>
+              </MenuItem>
+              <MenuItem class="flex-row h-[24px] px-[8px] rounded-(--radius) items-center hover:bg-surface-raised focus:bg-surface-raised"
+                onSelect={() => Panda.resolveConflict(false)}>
+                <Text class="flex-1 text-sm text-foreground">Use server version</Text>
+              </MenuItem>
+            </Menu>
+          </If>
         </If>
       </View>
     </If>

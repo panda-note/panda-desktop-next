@@ -46,7 +46,7 @@ pub(super) fn saved_instances() -> Vec<Instance> {
 }
 
 fn update_profiles(edit: impl FnOnce(&mut Vec<Instance>)) -> Result<Vec<Instance>, String> {
-    let _guard = PROFILE_WRITE.lock().expect("Panda profile lock");
+    let _guard = PROFILE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let path = server_profile_path().ok_or("Panda Note has no configuration directory")?;
     let parent = path.parent().ok_or("Panda Note has no configuration directory")?;
     let mut profile = read_profile(&path);
@@ -210,7 +210,7 @@ impl App {
                     return;
                 }
                 CONNECT_GENERATION.fetch_add(1, Ordering::Relaxed);
-                *client().lock().expect("Panda API lock") = Some(api.clone());
+                *client().lock().unwrap_or_else(|e| e.into_inner()) = Some(api.clone());
                 if switching {
                     app.clear_instance_workspace();
                 } else {
@@ -300,7 +300,7 @@ impl App {
     pub fn panda_disconnect_instance(&mut self) {
         if self.panda.instance_busy || !self.panda.connected || !self.instance_can_leave() { return; }
         CONNECT_GENERATION.fetch_add(1, Ordering::Relaxed);
-        *client().lock().expect("Panda API lock") = None;
+        *client().lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.clear_instance_workspace();
         self.panda.connected = false;
         self.panda.loading = false;

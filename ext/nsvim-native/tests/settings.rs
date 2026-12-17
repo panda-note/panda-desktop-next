@@ -83,6 +83,7 @@ fn texts(app: &Headless) -> String {
 
 // Setup.
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_shows_on_first_launch_and_not_otherwise() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -100,6 +101,7 @@ fn setup_shows_on_first_launch_and_not_otherwise() -> Result<(), String> {
 
 /// `:Setup` shows setup again over the editor, from the config in use. Cancel leaves it as it
 /// was; Save writes the new picks and goes back to the open file.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_runs_again_from_the_editor_with_the_current_picks() -> Result<(), String> {
     let _lock = config_lock();
@@ -133,6 +135,7 @@ fn setup_runs_again_from_the_editor_with_the_current_picks() -> Result<(), Strin
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_steps_go_forward_and_back_by_press_and_by_key() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -159,6 +162,7 @@ fn setup_steps_go_forward_and_back_by_press_and_by_key() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_keys_step_picks_a_keymap_by_press_and_by_key() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -183,6 +187,7 @@ fn setup_keys_step_picks_a_keymap_by_press_and_by_key() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_mouse_and_look_steps_change_the_picks() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -211,6 +216,7 @@ fn setup_mouse_and_look_steps_change_the_picks() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_terminal_step_shows_what_runs() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -233,6 +239,7 @@ fn setup_terminal_step_shows_what_runs() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn finishing_setup_writes_the_config_and_opens_the_editor() -> Result<(), String> {
     let _lock = config_lock();
@@ -260,6 +267,7 @@ fn finishing_setup_writes_the_config_and_opens_the_editor() -> Result<(), String
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn enter_on_the_last_step_opens_the_editor() -> Result<(), String> {
     let _lock = config_lock();
@@ -276,6 +284,7 @@ fn enter_on_the_last_step_opens_the_editor() -> Result<(), String> {
 
 // Settings.
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn settings_opens_with_each_section() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -377,6 +386,7 @@ fn steps_and_the_font_select_change_the_font() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn keys_move_through_the_rows_and_change_them() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -395,6 +405,7 @@ fn keys_move_through_the_rows_and_change_them() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn advanced_source_options_are_saved() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -425,6 +436,7 @@ fn escape_closes_settings_and_shows_the_text() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn settings_covers_the_window_and_adds_no_tab() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -441,6 +453,7 @@ fn settings_covers_the_window_and_adds_no_tab() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_press_on_the_empty_area_keeps_settings_open() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -546,6 +559,7 @@ fn an_old_config_with_the_omarchy_mode_loads_as_system() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn edit_config_toml_closes_settings_and_opens_the_file() -> Result<(), String> {
     let (mut app, _dir) = settings_on("hello\n", None)?;
@@ -562,6 +576,7 @@ fn edit_config_toml_closes_settings_and_opens_the_file() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_press_in_setup_gives_the_keys_back_to_the_editor() -> Result<(), String> {
     let (mut app, _dir) = first_launch();
@@ -581,6 +596,7 @@ fn a_press_in_setup_gives_the_keys_back_to_the_editor() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_ready_step_lists_the_tips_of_the_keymap() -> Result<(), String> {
     let (mut app, _dir) = first_launch();

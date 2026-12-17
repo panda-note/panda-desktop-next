@@ -15,9 +15,9 @@ impl App {
     pub(super) fn panda_prompt_note_title(&mut self, tx: &mut Tx) {
         let Some(id) = self.panda.active.as_ref().map(|note| note.id.clone()) else { return };
         let server = self.panda.server_url.clone();
-        let dialog = Confirm::new("Rename note", "Note title")
-            .button("ok", "Rename", Role::Default)
-            .button("cancel", "Cancel", Role::Cancel);
+        // The title already says what the field is; a second label above the input is noise.
+        let dialog =
+            Confirm::new("Rename note", "").button("ok", "Rename", Role::Default).button("cancel", "Cancel", Role::Cancel);
         tx.prompt(dialog, self.panda.draft_title.clone(), move |app, result, _| {
             if let Ok(Some(title)) = result
                 && app.panda.server_url == server
@@ -36,7 +36,7 @@ impl App {
         if !self.panda.trash {
             menu = menu.separator().item(item("edit", "Edit note"));
         }
-        tx.popup_menu(menu, at, move |app, pick, tx| match pick.as_deref() {
+        tx.popup_menu(menu, at, move |app, pick, tx| match pick {
             Some("copy") if !selection.is_empty() => tx.copy(selection),
             Some("edit") if app.panda.active.as_ref().is_some_and(|memo| memo.id == memo_id) => app.panda_queue_ui("preview"),
             _ => {}
@@ -66,7 +66,9 @@ impl App {
         let target = target.to_string();
         let instance = self.panda.server_url.clone();
         tx.popup_menu(menu, at, move |app, action, tx| {
-            if app.panda.server_url == instance && let Some(action) = action {
+            if app.panda.server_url == instance
+                && let Some(action) = action
+            {
                 app.panda_context_pick(&target, id, action, tx);
             }
         });
@@ -101,17 +103,19 @@ impl App {
         let can_delete = notebook.slug.as_deref() != Some("inbox")
             && notebook.memo_count == 0
             && !self.panda.notebooks.iter().any(|row| row.parent_id.as_deref() == Some(id));
-        Some(PopupMenu::new()
-            .item(item("open", "Open notebook"))
-            .item(item("new-note", "New note here"))
+        Some(
+            PopupMenu::new()
+                .item(item("open", "Open notebook"))
+                .item(item("new-note", "New note here"))
                 .item(item("new-notebook", "New subfolder…"))
-            .separator()
-            .item(item("rename", "Rename…"))
-            .item(item("move-up", "Move up").enabled(index > 0))
-            .item(item("move-down", "Move down").enabled(index + 1 < siblings.len()))
-            .item(item("copy-title", "Copy notebook name"))
-            .separator()
-            .item(item("delete-notebook", "Delete notebook…").enabled(can_delete)))
+                .separator()
+                .item(item("rename", "Rename…"))
+                .item(item("move-up", "Move up").enabled(index > 0))
+                .item(item("move-down", "Move down").enabled(index + 1 < siblings.len()))
+                .item(item("copy-title", "Copy notebook name"))
+                .separator()
+                .item(item("delete-notebook", "Delete notebook…").enabled(can_delete)),
+        )
     }
 
     fn note_context(&self, id: &str) -> Option<PopupMenu> {
@@ -122,13 +126,14 @@ impl App {
         }
         let destinations = notebook_destinations(&self.panda.notebooks, &note.notebook_id);
         let has_destinations = !destinations.items.is_empty();
-        Some(menu
-            .item(item("rename", "Rename note…"))
-            .item(item("pin", if note.is_pinned { "Unpin note" } else { "Pin note" }))
-            .item(item("archive", if note.is_archived { "Unarchive note" } else { "Archive note" }))
-            .item(PopupItem::submenu("Move to notebook".into(), destinations).enabled(has_destinations))
-            .separator()
-            .item(item("trash", "Move to trash")))
+        Some(
+            menu.item(item("rename", "Rename note…"))
+                .item(item("pin", if note.is_pinned { "Unpin note" } else { "Pin note" }))
+                .item(item("archive", if note.is_archived { "Unarchive note" } else { "Archive note" }))
+                .item(PopupItem::submenu("Move to notebook".into(), destinations).enabled(has_destinations))
+                .separator()
+                .item(item("trash", "Move to trash")),
+        )
     }
 
     fn note_more_context(&self, id: &str) -> Option<PopupMenu> {
@@ -136,20 +141,30 @@ impl App {
         let active = self.panda.active.as_ref().filter(|note| note.id == id);
         let notebook_id = listed.map(|note| note.notebook_id.as_str()).or_else(|| active.map(|note| note.notebook_id.as_str()))?;
         if listed.is_some_and(|note| note.is_deleted) || self.panda.trash {
-            return Some(PopupMenu::new()
-                .item(item("restore", "Restore note").enabled(self.panda.connected))
-                .item(item("delete-note", "Delete permanently…").enabled(self.panda.connected && listed.is_some())));
+            return Some(
+                PopupMenu::new()
+                    .item(item("restore", "Restore note").enabled(self.panda.connected))
+                    .item(item("delete-note", "Delete permanently…").enabled(self.panda.connected && listed.is_some())),
+            );
         }
         let can_change = self.panda.connected && !self.panda.instance_busy;
         let destinations = notebook_destinations(&self.panda.notebooks, notebook_id);
         let can_move = can_change && !destinations.items.is_empty();
-        Some(PopupMenu::new()
-            .item(item("edit-tags", "Edit tags").enabled(can_change))
-            .item(PopupItem::submenu("Move to notebook".into(), destinations).enabled(can_move))
-            .item(item("pin", if listed.is_some_and(|note| note.is_pinned) { "Unpin note" } else { "Pin note" }).enabled(can_change && listed.is_some()))
-            .item(item("archive", if listed.is_some_and(|note| note.is_archived) { "Unarchive note" } else { "Archive note" }).enabled(can_change && listed.is_some()))
-            .separator()
-            .item(item("trash", "Move to trash").enabled(can_change)))
+        Some(
+            PopupMenu::new()
+                .item(item("edit-tags", "Edit tags").enabled(can_change))
+                .item(PopupItem::submenu("Move to notebook".into(), destinations).enabled(can_move))
+                .item(
+                    item("pin", if listed.is_some_and(|note| note.is_pinned) { "Unpin note" } else { "Pin note" })
+                        .enabled(can_change && listed.is_some()),
+                )
+                .item(
+                    item("archive", if listed.is_some_and(|note| note.is_archived) { "Unarchive note" } else { "Archive note" })
+                        .enabled(can_change && listed.is_some()),
+                )
+                .separator()
+                .item(item("trash", "Move to trash").enabled(can_change)),
+        )
     }
 
     fn task_context(&self, id: &str) -> Option<PopupMenu> {
@@ -196,7 +211,9 @@ impl App {
                 let Some(row) = self.panda.notebooks.iter().find(|row| row.id == id) else { return };
                 let dialog = destructive_confirm("Delete notebook", format!("Delete “{}”?", row.name), "Delete");
                 tx.confirm(dialog, move |app, answer, _| {
-                    if confirmed(answer) { app.panda_delete_notebook(id); }
+                    if confirmed(answer) {
+                        app.panda_delete_notebook(id);
+                    }
                 });
             }
             ("note", "open") => self.panda_open_memo(id),
@@ -211,10 +228,14 @@ impl App {
                 let Some(row) = self.panda.memos.iter().find(|row| row.id == id && row.is_deleted) else { return };
                 if self.panda.confirm_permanent_delete {
                     let dialog = destructive_confirm(
-                        "Delete note permanently", format!("Delete “{}” permanently?", row.display_title()), "Delete permanently",
+                        "Delete note permanently",
+                        format!("Delete “{}” permanently?", row.display_title()),
+                        "Delete permanently",
                     );
                     tx.confirm(dialog, move |app, answer, _| {
-                        if confirmed(answer) { app.panda_delete_memo_permanently(id); }
+                        if confirmed(answer) {
+                            app.panda_delete_memo_permanently(id);
+                        }
                     });
                 } else {
                     self.panda_delete_memo_permanently(id);
@@ -232,7 +253,9 @@ impl App {
                     "task" => self.panda.todos.iter().find(|row| row.id == id).map(|row| row.title.as_str()),
                     _ => None,
                 };
-                if let Some(title) = title { tx.copy(title.to_owned()); }
+                if let Some(title) = title {
+                    tx.copy(title.to_owned());
+                }
             }
             _ => {}
         }
@@ -242,8 +265,10 @@ impl App {
         let name = if rename {
             let Some(row) = self.panda.notebooks.iter().find(|row| row.id == id) else { return };
             row.name.clone()
-        } else { String::new() };
-        let dialog = Confirm::new(if rename { "Rename notebook" } else { "New notebook" }, "Notebook name")
+        } else {
+            String::new()
+        };
+        let dialog = Confirm::new(if rename { "Rename notebook" } else { "New notebook" }, "")
             .button("ok", if rename { "Rename" } else { "Create" }, Role::Default)
             .button("cancel", "Cancel", Role::Cancel);
         tx.prompt(dialog, name, move |app, answer, _| match answer {
@@ -316,7 +341,6 @@ fn notebook_destination<'a>(
     }
     Some(PopupItem::submenu(row.name.clone(), submenu))
 }
-
 
 fn trash_context(connected: bool, busy: bool) -> PopupMenu {
     PopupMenu::new()

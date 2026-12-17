@@ -10,7 +10,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use reqwest::{Url, header};
+use reqwest::{Client, Url, header};
 
 use super::{CONNECT_GENERATION, client, load_api_token, resource_blob_url, runtime};
 use crate::{app::App, bridge};
@@ -99,17 +99,30 @@ impl App {
 
     pub(crate) fn panda_fetch_image_data_url(server: &str, reference: &str) -> String {
         let Some(url) = resource_blob_url(server, reference) else { return String::new() };
-        let api = client().lock().ok().and_then(|guard| guard.clone()).filter(|api| api.base_url == server);
-        let token = api.as_ref().map(|api| api.token.clone()).or_else(|| load_api_token(server).ok().flatten());
+        // The saved token is enough for a blob. A cached workspace has no live API client, so
+        // build the request here instead of waiting for a connection that may never come.
+        let token = client()
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+            .filter(|api| api.base_url == server)
+            .map(|api| api.token.clone())
+            .or_else(|| load_api_token(server).ok().flatten());
         let Some(token) = token else { return String::new() };
         let key = cache_file(&image_cache(), server, &url, &token);
         if let Some(image) = cached_preview(&key) {
             return image;
         }
-        let Some(api) = api else { return String::new() };
+        let Ok(http) = Client::builder()
+            .redirect_policy(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+        else {
+            return String::new();
+        };
         runtime()
             .block_on(async {
-                let response = api.http.get(url).bearer_auth(&token).send().await.ok()?.error_for_status().ok()?;
+                let response = http.get(url).bearer_auth(&token).send().await.ok()?.error_for_status().ok()?;
                 let mime = response.headers().get(header::CONTENT_TYPE)?.to_str().ok()?.split(';').next()?.trim().to_owned();
                 if !image_mime(&mime) {
                     return None;

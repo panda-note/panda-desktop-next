@@ -9,6 +9,10 @@ pub(super) mod trash;
 
 #[path = "panda_cache.rs"]
 mod cache;
+#[path = "panda_capture.rs"]
+mod capture;
+#[path = "panda_conflict.rs"]
+mod conflict;
 #[path = "panda_images.rs"]
 mod images;
 #[path = "panda_instances.rs"]
@@ -18,8 +22,8 @@ mod local;
 #[path = "panda_search.rs"]
 mod search;
 
-use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
 use reqwest::{Client, Method};
@@ -28,8 +32,26 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::bridge;
 
 static CONNECT_GENERATION: AtomicU64 = AtomicU64::new(0);
+static UUID_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const PROTOCOL_VERSION: u32 = 1;
+
+/// Puts `protocol_version` on a JSON object body. The server rejects any write whose body lacks
+/// it ("bad json: missing field protocol_version"), so it goes on every request, not only the
+/// sync calls that used to spell it out. An explicit value wins, and non-object bodies are left
+/// alone because there is nowhere to put it.
+fn with_protocol_version(body: serde_json::Value) -> serde_json::Value {
+    match body {
+        serde_json::Value::Object(mut fields) => {
+            fields.entry("protocol_version").or_insert_with(|| serde_json::json!(PROTOCOL_VERSION));
+            serde_json::Value::Object(fields)
+        }
+        other => other,
+    }
+}
+
+/// Guards against a misbehaving server returning the same cursor forever.
+const MAX_SYNC_PAGES: usize = 1000;
 const CREDENTIAL_SERVICE: &str = "org.panda-note.desktop-next";
 
 static PROFILE_WRITE: Mutex<()> = Mutex::new(());
@@ -58,6 +80,36 @@ impl From<reqwest::Error> for PandaApiError {
     }
 }
 
+fn page_limit_error(what: &str) -> PandaApiError {
+    PandaApiError { message: format!("{what}: too many pages (limit {MAX_SYNC_PAGES})"), revision_conflict: false }
+}
+
+fn stalled_cursor_error(what: &str) -> PandaApiError {
+    PandaApiError { message: format!("{what}: server repeated the cursor"), revision_conflict: false }
+}
+
+/// Advances a u64 cursor one page, rejecting a server that does not move it forward.
+fn advance_u64_cursor(what: &str, pages: usize, current: u64, next: u64, has_more: bool) -> Result<(), PandaApiError> {
+    if pages >= MAX_SYNC_PAGES {
+        return Err(page_limit_error(what));
+    }
+    if has_more && next <= current {
+        return Err(stalled_cursor_error(what));
+    }
+    Ok(())
+}
+
+/// Advances an opaque string cursor one page, rejecting a server that repeats it.
+fn advance_str_cursor(what: &str, pages: usize, current: Option<&str>, next: &str, has_more: bool) -> Result<(), PandaApiError> {
+    if pages >= MAX_SYNC_PAGES {
+        return Err(page_limit_error(what));
+    }
+    if has_more && current.is_some_and(|c| c == next) {
+        return Err(stalled_cursor_error(what));
+    }
+    Ok(())
+}
+
 impl PandaApi {
     fn new(base_url: String, token: String) -> Self {
         let trimmed = base_url.trim().trim_end_matches('/');
@@ -81,7 +133,7 @@ impl PandaApi {
         let mut request =
             self.http.request(method, format!("{}{path}", self.base_url)).bearer_auth(&self.token).header("Accept", "application/json");
         if let Some(body) = body {
-            request = request.json(&body);
+            request = request.json(&with_protocol_version(body));
         }
         let response = request.send().await?;
         let status = response.status();
@@ -116,6 +168,7 @@ impl PandaApi {
 
     async fn sync_changes(&self, mut cursor: u64, device_id: &str) -> Result<SyncDelta, PandaApiError> {
         let mut changes = Vec::new();
+        let mut pages = 0usize;
         let (sync_epoch, cursor) = loop {
             let page: SyncPullPage = self
                 .request(Method::GET, &format!("/sync/pull?cursor={cursor}&limit=200&device_id={}", encode_query(device_id)), None)
@@ -126,6 +179,8 @@ impl PandaApi {
             if !page.has_more {
                 break (epoch, next_cursor);
             }
+            advance_u64_cursor("Sync", pages, cursor, next_cursor, page.has_more)?;
+            pages += 1;
             cursor = next_cursor;
         };
         Ok(SyncDelta { cursor, sync_epoch, changes })
@@ -211,11 +266,11 @@ impl PandaApi {
                     items.extend(changed);
                 }
                 for change in changes.changes.iter().filter(|c| c.entity_type == "todo") {
-                    if let Some(todo) = change.payload_json.as_deref().and_then(|json| serde_json::from_str::<TodoRecord>(json).ok()) {
-                        if let Some(items) = todos.as_mut() {
-                            items.retain(|item| item.id != todo.id);
-                            items.push(todo);
-                        }
+                    if let (Some(todo), Some(items)) =
+                        (change.payload_json.as_deref().and_then(|json| serde_json::from_str::<TodoRecord>(json).ok()), todos.as_mut())
+                    {
+                        items.retain(|item| item.id != todo.id);
+                        items.push(todo);
                     }
                 }
                 cursor = changes.cursor;
@@ -311,6 +366,7 @@ impl PandaApi {
     async fn list_memos(&self, notebook_id: Option<&str>, query: Option<&str>, trash: bool) -> Result<Vec<MemoRecord>, PandaApiError> {
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut pages = 0usize;
         loop {
             let mut url = format!("/memos?limit=200&trash={trash}");
             if let Some(id) = notebook_id {
@@ -325,6 +381,8 @@ impl PandaApi {
             let page: MemoPage = self.request(Method::GET, &url, None).await?;
             all.extend(page.items);
             let Some(next) = page.next_cursor else { return Ok(all) };
+            advance_str_cursor("Memos", pages, cursor.as_deref(), &next, true)?;
+            pages += 1;
             cursor = Some(next);
         }
     }
@@ -561,6 +619,7 @@ impl PandaApi {
     async fn list_todos(&self, filter: &str) -> Result<Vec<TodoRecord>, PandaApiError> {
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut pages = 0usize;
         loop {
             let mut url = format!("/todos?filter={}&limit=200", encode_query(filter));
             if let Some(next) = &cursor {
@@ -572,6 +631,8 @@ impl PandaApi {
                 sort_todos_for_display(&mut all, filter);
                 return Ok(all);
             };
+            advance_str_cursor("Todos", pages, cursor.as_deref(), &next, true)?;
+            pages += 1;
             cursor = Some(next);
         }
     }
@@ -658,7 +719,10 @@ fn encode_query(value: &str) -> String {
 fn uuid_key() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    format!("panda-desktop-next-{}-{now}", std::process::id())
+    // Windows clocks can repeat within ~100ns; a per-process counter keeps
+    // idempotency keys and device ids unique even for back-to-back calls.
+    let seq = UUID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("panda-desktop-next-{}-{now}-{seq:06x}", std::process::id())
 }
 
 fn memo_excerpt(markdown: &str) -> String {
@@ -681,11 +745,7 @@ pub(super) fn draft_path(server: &str, id: &str) -> Option<std::path::PathBuf> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
         return None;
     }
-    let root = if server.is_empty() {
-        dirs::data_local_dir()?.join("Panda Desktop Next")
-    } else {
-        cache::instance_dir(server)
-    };
+    let root = if server.is_empty() { dirs::data_local_dir()?.join("Panda Desktop Next") } else { cache::instance_dir(server) };
     Some(root.join("drafts").join(format!("{id}.json")))
 }
 
@@ -700,11 +760,7 @@ fn server_profile_path() -> Option<std::path::PathBuf> {
 
 fn normalize_base_url(url: &str) -> String {
     let url = url.trim().trim_end_matches('/');
-    if url.ends_with("/api/v1") || url.ends_with("/panda/v1") {
-        url.to_owned()
-    } else {
-        format!("{url}/api/v1")
-    }
+    if url.ends_with("/api/v1") || url.ends_with("/panda/v1") { url.to_owned() } else { format!("{url}/api/v1") }
 }
 
 /// Resolve a blob path from Panda Server behind the configured API prefix.
@@ -714,8 +770,7 @@ fn resource_blob_url(base_url: &str, reference: &str) -> Option<reqwest::Url> {
     if !matches!(resolved.scheme(), "http" | "https") || resolved.origin() != base.origin() {
         return None;
     }
-    let suffix = resolved.path().strip_prefix(base.path())
-        .or_else(|| resolved.path().strip_prefix("/api/v1/"))?;
+    let suffix = resolved.path().strip_prefix(base.path()).or_else(|| resolved.path().strip_prefix("/api/v1/"))?;
     let id = suffix.strip_prefix("resources/")?.strip_suffix("/blob")?;
     if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
         return None;
@@ -724,7 +779,6 @@ fn resource_blob_url(base_url: &str, reference: &str) -> Option<reqwest::Url> {
     url.set_query(resolved.query());
     Some(url)
 }
-
 
 pub(crate) fn has_saved_api_token(url: &str) -> bool {
     load_api_token(url).is_ok_and(|token| token.is_some_and(|value| !value.is_empty()))
@@ -738,7 +792,7 @@ fn saved_preference(key: &str) -> Option<serde_json::Value> {
 }
 
 fn persist_preference(key: &str, value: serde_json::Value) -> std::io::Result<()> {
-    let _guard = PROFILE_WRITE.lock().expect("Panda profile lock");
+    let _guard = PROFILE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = server_profile_path() else { return Ok(()) };
     let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
     std::fs::create_dir_all(parent)?;
@@ -777,7 +831,7 @@ fn load_sync_checkpoint(server_url: &str) -> SyncCheckpoint {
 }
 
 fn persist_sync_checkpoint(server_url: &str, checkpoint: &SyncCheckpoint) -> std::io::Result<()> {
-    let _guard = PROFILE_WRITE.lock().expect("Panda profile lock");
+    let _guard = PROFILE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = server_profile_path() else { return Ok(()) };
     let parent = path.parent().ok_or_else(|| std::io::Error::other("server profile has no parent folder"))?;
     std::fs::create_dir_all(parent)?;
@@ -907,6 +961,19 @@ fn sort_todos_for_display(todos: &mut [TodoRecord], filter: &str) {
     }
 }
 
+/// Puts the task list back on every open task, for a new task the current filter would hide.
+/// The cached workspace already has the tasks, so this rebuilds them in place: asking the server
+/// would empty the list and move the selection while the request runs.
+fn show_all_open_tasks(state: &mut PandaState) {
+    state.todo_filter = "all".into();
+    state.todo_generation = state.todo_generation.wrapping_add(1);
+    if let Some(snapshot) = state.snapshot.as_ref() {
+        let mut all: Vec<_> = snapshot.todos_for_search().iter().filter(|todo| !todo.is_deleted).cloned().collect();
+        sort_todos_for_display(&mut all, "all");
+        state.todos = all;
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct NotebookRecord {
     pub id: String,
@@ -996,8 +1063,23 @@ struct SaveAck {
     lease_id: Option<String>,
 }
 
+/// A text prompt shown in the app's own window. The system dialog has no text
+/// field on Windows, so GUI prompts are drawn as an overlay instead. The
+/// answer's callback lives on the Session; this is just what the screen draws.
+#[derive(Clone, Debug, Default)]
+pub struct UiPrompt {
+    pub seq: u64,
+    pub title: String,
+    pub description: String,
+    pub value: String,
+    pub confirm_label: String,
+    pub cancel_label: String,
+}
+
 pub struct PandaState {
     pub confirm_permanent_delete: bool,
+    /// Format the note's Markdown with comrak before it is saved. On by default.
+    pub auto_format: bool,
     pub journal_folder: String,
     journal_pending: bool,
     pub server_url: String,
@@ -1038,6 +1120,10 @@ pub struct PandaState {
     pub todo_composer_seq: u64,
     pub ui_command: String,
     pub ui_command_seq: u64,
+    pub ui_prompt: Option<UiPrompt>,
+    /// The vim buffer of the Quick Capture window: a scratch document, so a capture is typed
+    /// with the editor's keys and never touches the open note.
+    pub capture_doc: Option<u64>,
     pub active: Option<ActiveMemo>,
     pub saved_text: String,
     pub saved_title: String,
@@ -1072,6 +1158,7 @@ impl Default for PandaState {
         let profiles = instances::saved_instances();
         Self {
             confirm_permanent_delete: saved_preference("confirm_permanent_delete").and_then(|value| value.as_bool()).unwrap_or(true),
+            auto_format: saved_preference("auto_format").and_then(|value| value.as_bool()).unwrap_or(true),
             journal_folder: saved_preference("journal_folder")
                 .and_then(|value| value.as_str().map(str::to_owned))
                 .unwrap_or_else(|| "Journal".into()),
@@ -1114,6 +1201,8 @@ impl Default for PandaState {
             todo_composer_seq: 0,
             ui_command: String::new(),
             ui_command_seq: 0,
+            ui_prompt: None,
+            capture_doc: None,
             active: None,
             saved_text: String::new(),
             saved_title: String::new(),
@@ -1208,13 +1297,72 @@ impl super::App {
         }
     }
 
+    pub fn panda_set_auto_format(&mut self, enabled: bool) {
+        self.panda.auto_format = enabled;
+        if let Err(error) = persist_preference("auto_format", enabled.into()) {
+            self.panda.status = format!("Could not save Panda preferences: {error}");
+        }
+    }
+
+    /// Put formatted Markdown in the draft and in the Source buffer, so the editor shows what a
+    /// save will send.
+    fn panda_apply_format(&mut self, formatted: String) {
+        self.panda.draft_markdown.clone_from(&formatted);
+        if let Some(doc) = self.ed.docs.iter_mut().find(|doc| Some(doc.id) == self.panda.editor_doc_id) {
+            doc.buf.recover(&formatted);
+        }
+    }
+
+    /// Run the CommonMark formatter on the draft and keep the Source buffer in step with it.
+    /// Only a save the user asked for calls this: formatting on every autosave would rewrite the
+    /// buffer under the caret while the note is being typed.
+    /// Whether the text changed, so the caller can keep the formatted result on this device.
+    pub(super) fn panda_format_draft(&mut self) -> bool {
+        if !self.panda.auto_format {
+            return false;
+        }
+        let formatted = super::panda_format::format_markdown(&self.panda.draft_markdown);
+        if formatted == self.panda.draft_markdown {
+            return false;
+        }
+        self.panda_apply_format(formatted);
+        true
+    }
+
+    /// `SPC =`: format the active note now, whether or not auto-format is on. The draft is
+    /// rewritten on this device even when the workspace is offline; a connected workspace saves
+    /// the result next.
+    pub fn panda_format_note(&mut self) {
+        self.panda_format_note_impl(true);
+    }
+
+    fn panda_format_note_impl(&mut self, announce: bool) {
+        if self.panda.active.is_none() || self.panda.trash || self.panda.showing_todos {
+            return;
+        }
+        self.panda_sync_from_editor();
+        let before = self.panda.draft_markdown.clone();
+        let formatted = super::panda_format::format_markdown(&before);
+        if formatted == before {
+            if announce {
+                self.panda.status = "Already formatted".into();
+            }
+            return;
+        }
+        self.panda_apply_format(formatted);
+        self.panda_edit();
+        self.panda.status = "Formatted".into();
+    }
+
     pub fn panda_set_markdown(&mut self, markdown: String) {
         self.panda.draft_markdown = markdown;
         self.panda_edit();
     }
 
     pub fn panda_set_title(&mut self, title: String) {
-        if self.panda.draft_title == title { return; }
+        if self.panda.draft_title == title {
+            return;
+        }
         self.panda.draft_title = title;
         self.panda_edit();
     }
@@ -1225,6 +1373,9 @@ impl super::App {
             return;
         }
         let Some(active) = &self.panda.active else { return };
+        // A note has no file of its own: this name only says how to colour it. Markdown's
+        // headings, links, emphasis and code get their colours from it.
+        let syntax = format!("note-{}.md", active.id);
         self.panda.editor_memo_id = Some(active.id.clone());
         let text = self.panda.draft_markdown.clone();
         if let Some(id) = self.panda.editor_doc_id {
@@ -1239,7 +1390,7 @@ impl super::App {
             self.panda.editor_doc_id = None;
         }
 
-        let buf = editor::buffer::Buffer::from_str(&text);
+        let buf = editor::buffer::Buffer::from_str(&text).with_syntax(syntax);
         let doc = editor::editor::Doc::new(buf);
         self.panda.editor_doc_id = Some(doc.id);
         self.ed.docs.push(doc);
@@ -1253,9 +1404,7 @@ impl super::App {
             self.panda_sync_todo_editor();
             return;
         }
-        if !self.ed.has_doc()
-            || self.panda.active.as_ref().is_none_or(|memo| Some(&memo.id) != self.panda.editor_memo_id.as_ref())
-        {
+        if !self.ed.has_doc() || self.panda.active.as_ref().is_none_or(|memo| Some(&memo.id) != self.panda.editor_memo_id.as_ref()) {
             return;
         }
         let Some(id) = self.panda.editor_doc_id else { return };
@@ -1281,7 +1430,7 @@ impl super::App {
         self.panda.pinned_only = false;
         self.panda.archived_only = false;
         self.panda.trash = false;
-        if client().lock().expect("Panda API lock").is_none() {
+        if client().lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             self.panda.loading = false;
             self.panda.status = "Connect to Panda Server first".into();
             return;
@@ -1292,7 +1441,7 @@ impl super::App {
         let query = self.panda.search.clone();
         thread::spawn(move || {
             let result =
-                client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
+                client().lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
                     |api| {
                         runtime()
                             .block_on(async { api.list_memos(notebook_id.as_deref(), Some(&query), false).await.map_err(|e| e.message) })
@@ -1323,7 +1472,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.create_notebook(&name, (!parent_id.is_empty()).then_some(parent_id.as_str()))));
@@ -1351,7 +1500,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .filter(|api| api.base_url == server)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
@@ -1360,7 +1509,9 @@ impl super::App {
                 let _ = cache::save_renamed_notebook(&server, notebook);
             }
             bridge::update_from_worker(move |app, _| {
-                if CONNECT_GENERATION.load(Ordering::Relaxed) != generation { return; }
+                if CONNECT_GENERATION.load(Ordering::Relaxed) != generation {
+                    return;
+                }
                 app.panda.loading = false;
                 match result {
                     Ok(notebook) => {
@@ -1396,7 +1547,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.reorder_notebooks(parent_id.as_deref(), &ids)));
@@ -1419,7 +1570,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_notebook(&id)));
@@ -1480,7 +1631,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| "Connect to Panda Server first".to_string())
                 .and_then(|api| runtime().block_on(async { api.list_memos(None, Some(&query), show).await.map_err(|e| e.message) }));
@@ -1513,7 +1664,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_tags(&active, tags.clone())));
@@ -1538,12 +1689,42 @@ impl super::App {
         });
     }
 
+    /// `SPC d` moves the note that is open to the server trash. The task list and the trash view
+    /// have their own delete commands, so they keep their keys.
+    pub fn panda_trash_active_memo(&mut self) {
+        if self.panda.showing_todos || self.panda.trash {
+            return;
+        }
+        let Some(id) = self.panda.active.as_ref().map(|memo| memo.id.clone()) else {
+            self.panda.status = "No note to trash".into();
+            return;
+        };
+        self.panda_trash_memo(id);
+    }
+
+    /// Pin or archive the note open in the workspace, the same way the note's context menu
+    /// does. Todos and the trash have no note to flag.
+    pub fn panda_toggle_active_memo_flag(&mut self, pin: bool) {
+        if self.panda.showing_todos || self.panda.trash {
+            return;
+        }
+        let Some(id) = self.panda.active.as_ref().map(|memo| memo.id.clone()) else {
+            self.panda.status = if pin { "No note to pin" } else { "No note to archive" }.into();
+            return;
+        };
+        if pin {
+            self.panda_toggle_pin(id);
+        } else {
+            self.panda_toggle_archive(id);
+        }
+    }
+
     pub fn panda_trash_memo(&mut self, memo_id: String) {
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_memo(&memo_id, false)));
@@ -1564,12 +1745,14 @@ impl super::App {
     }
 
     pub fn panda_delete_memo_permanently(&mut self, memo_id: String) {
-        if self.panda.trash_busy { return; }
+        if self.panda.trash_busy {
+            return;
+        }
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_memo(&memo_id, true)));
@@ -1590,12 +1773,14 @@ impl super::App {
     }
 
     pub fn panda_restore_memo(&mut self, memo_id: String) {
-        if self.panda.trash_busy { return; }
+        if self.panda.trash_busy {
+            return;
+        }
         self.panda.loading = true;
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.restore_memo(&memo_id)));
@@ -1625,7 +1810,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.move_memo(&id, &notebook_id)));
@@ -1658,7 +1843,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| {
@@ -1706,7 +1891,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_pinned(&memo, pinned)));
@@ -1736,7 +1921,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_memo_archived(&memo, archived)));
@@ -1770,7 +1955,11 @@ impl super::App {
         self.panda.showing_todos = show;
         self.panda.active = None;
         if show {
-            let pick = self.panda.selected_todo.clone().filter(|id| self.panda.todos.iter().any(|todo| &todo.id == id))
+            let pick = self
+                .panda
+                .selected_todo
+                .clone()
+                .filter(|id| self.panda.todos.iter().any(|todo| &todo.id == id))
                 .or_else(|| self.panda.todos.first().map(|todo| todo.id.clone()));
             if let Some(id) = pick {
                 self.panda_select_todo(id);
@@ -1778,13 +1967,30 @@ impl super::App {
         }
     }
 
+    /// Open the task workspace on one task, whatever filter is active. A search hit can name a task
+    /// that the current filter hides, so the visible list is rebuilt from the cached workspace first.
+    pub fn panda_open_todo(&mut self, id: String) {
+        if !self.panda.todos.iter().any(|todo| todo.id == id)
+            && let Some(snapshot) = self.panda.snapshot.as_ref()
+        {
+            let mut all: Vec<_> = snapshot.todos_for_search().iter().filter(|todo| !todo.is_deleted).cloned().collect();
+            sort_todos_for_display(&mut all, "all");
+            self.panda.todos = all;
+            self.panda.todo_filter = "all".into();
+        }
+        self.panda.showing_todos = true;
+        self.panda.active = None;
+        self.panda_select_todo(id);
+    }
+
     pub(crate) fn panda_compose_todo(&mut self) {
         if !self.panda.connected {
+            self.panda.status = "Connect to Panda Server first".into();
             return;
         }
         self.panda_show_todos(true);
         if !matches!(self.panda.todo_filter.as_str(), "all" | "active") {
-            self.panda_filter_todos("all".into());
+            show_all_open_tasks(&mut self.panda);
         }
         self.panda.todo_composer_seq = self.panda.todo_composer_seq.wrapping_add(1);
     }
@@ -1798,11 +2004,11 @@ impl super::App {
         let api = client().lock().ok()?.clone().filter(|api| api.base_url == server)?;
         let query = query.trim();
         runtime().block_on(async {
-            let rows = tokio::time::timeout(
-                std::time::Duration::from_secs(8),
-                api.list_memos(None, (!query.is_empty()).then_some(query), false),
-            )
-            .await.ok()?.ok()?;
+            let rows =
+                tokio::time::timeout(std::time::Duration::from_secs(8), api.list_memos(None, (!query.is_empty()).then_some(query), false))
+                    .await
+                    .ok()?
+                    .ok()?;
             Some(rows.into_iter().filter(|note| !note.is_deleted).collect())
         })
     }
@@ -1818,7 +2024,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.list_todos(&filter)));
@@ -1830,7 +2036,8 @@ impl super::App {
                 match result {
                     Ok(todos) => {
                         app.panda.todos = todos;
-                        let pick = previous.filter(|id| app.panda.todos.iter().any(|todo| &todo.id == id))
+                        let pick = previous
+                            .filter(|id| app.panda.todos.iter().any(|todo| &todo.id == id))
                             .or_else(|| app.panda.todos.first().map(|todo| todo.id.clone()));
                         if let Some(id) = pick {
                             app.panda_select_todo(id);
@@ -1844,12 +2051,14 @@ impl super::App {
     }
 
     pub fn panda_restore_todo(&mut self, todo_id: String) {
-        if self.panda.trash_busy { return; }
+        if self.panda.trash_busy {
+            return;
+        }
         let Some(todo) = self.panda.todos.iter().find(|todo| todo.id == todo_id).cloned() else { return };
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.restore_todo(&todo)));
@@ -1875,7 +2084,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.delete_todo(&todo)));
@@ -1904,7 +2113,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .filter(|api| api.base_url == instance)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
@@ -1917,7 +2126,9 @@ impl super::App {
                 match result {
                     Ok(todo) => {
                         if !matches!(app.panda.todo_filter.as_str(), "all" | "active") {
-                            return;
+                            // The task exists on the server now. A filter that hides it would make
+                            // "add" look broken, so show every open task instead of dropping it.
+                            show_all_open_tasks(&mut app.panda);
                         }
                         let id = todo.id.clone();
                         app.panda.todos.insert(0, todo);
@@ -1937,7 +2148,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
                 .and_then(|api| runtime().block_on(api.set_todo_completed(&todo, completed)));
@@ -1976,8 +2187,8 @@ impl super::App {
         self.panda.pinned_only = false;
         self.panda.archived_only = false;
         self.panda.selected_tag = None;
-        let notebook_id = target_notebook.or_else(|| self.panda.selected_notebook.clone())
-            .or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
+        let notebook_id =
+            target_notebook.or_else(|| self.panda.selected_notebook.clone()).or_else(|| self.panda.notebooks.first().map(|n| n.id.clone()));
         let Some(notebook_id) = notebook_id else {
             self.panda.status = "Create a notebook on Panda Server first".into();
             return;
@@ -1985,7 +2196,7 @@ impl super::App {
         self.panda.loading = true;
         thread::spawn(move || {
             let result =
-                client().lock().expect("Panda API lock").clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
+                client().lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "Connect to Panda Server first".to_string()).and_then(
                     |api| runtime().block_on(async { api.create_memo(&notebook_id, "Untitled", "").await.map_err(|e| e.message) }),
                 );
             match result {
@@ -2013,7 +2224,12 @@ impl super::App {
                     if app.panda.selected_notebook.as_ref().is_none_or(|selected| *selected == row.notebook_id) {
                         app.panda.memos.insert(0, row);
                     }
+                    // The new note is what the user asked for, so leave the task workspace and
+                    // open it in the editor instead of leaving the screen on the previous one.
+                    app.panda_show_todos(false);
+                    app.panda.search.clear();
                     app.panda.active = Some(memo);
+                    app.panda_bind_editor_doc();
                 }),
                 Err(error) => bridge::update_from_worker(move |app, _| {
                     app.panda.loading = false;
@@ -2114,7 +2330,6 @@ impl super::App {
         });
     }
 
-
     pub fn panda_autosave(&mut self) {
         if !self.panda.connected || self.panda.saving || self.panda.conflict || !self.panda_has_unsaved_note() {
             return;
@@ -2129,7 +2344,7 @@ impl super::App {
         thread::spawn(move || {
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .filter(|api| api.base_url == url)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })
@@ -2143,7 +2358,7 @@ impl super::App {
                 match result {
                     Ok(ack) => app.panda_saved(&active.id, title, markdown, ack),
                     Err(error) => {
-                    app.panda.saving = false;
+                        app.panda.saving = false;
                         app.panda.conflict = error.revision_conflict;
                         app.panda.status = error.message.clone();
                         app.panda.save_error = Some(error.message);
@@ -2172,10 +2387,10 @@ impl super::App {
         }
         self.panda.saved_text = markdown;
         self.panda.saved_title = title;
-        if let Some(doc) = self.ed.docs.iter_mut().find(|doc| Some(doc.id) == self.panda.editor_doc_id) {
-            if doc.buf.text() == self.panda.saved_text {
-                doc.buf.mark_saved(doc.buf.version(), None);
-            }
+        if let Some(doc) = self.ed.docs.iter_mut().find(|doc| Some(doc.id) == self.panda.editor_doc_id)
+            && doc.buf.text() == self.panda.saved_text
+        {
+            doc.buf.mark_saved(doc.buf.version(), None);
         }
         if let Some(row) = self.panda.memos.iter_mut().find(|row| row.id == memo_id) {
             cache::update_note_summary(row, active);
@@ -2212,6 +2427,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn showing_all_open_tasks_clears_a_filter_that_would_hide_the_new_task() {
+        let mut state =
+            PandaState { todo_filter: "today".into(), snapshot: Some(cache::Snapshot::default()), ..Default::default() };
+        show_all_open_tasks(&mut state);
+        assert_eq!(state.todo_filter, "all");
+        assert_eq!(state.todo_generation, 1);
+        assert!(state.todos.is_empty());
+    }
+
+    #[test]
+    fn pagination_rejects_a_cursor_that_does_not_advance() {
+        // A u64 cursor must move forward, and a string cursor must not repeat.
+        assert!(advance_u64_cursor("Sync", 0, 10, 11, true).is_ok());
+        assert!(advance_u64_cursor("Sync", 0, 10, 10, true).is_err());
+        assert!(advance_u64_cursor("Sync", 0, 10, 9, true).is_err());
+        assert!(advance_u64_cursor("Sync", 0, 10, 10, false).is_ok());
+        assert!(advance_str_cursor("Memos", 0, Some("a"), "b", true).is_ok());
+        assert!(advance_str_cursor("Memos", 0, Some("a"), "a", true).is_err());
+        assert!(advance_str_cursor("Memos", 0, None, "a", true).is_ok());
+    }
+
+    #[test]
+    fn pagination_rejects_too_many_pages() {
+        assert!(advance_u64_cursor("Sync", MAX_SYNC_PAGES, 0, 1, true).is_err());
+        assert!(advance_str_cursor("Todos", MAX_SYNC_PAGES, Some("a"), "b", true).is_err());
+        assert!(advance_str_cursor("Todos", MAX_SYNC_PAGES - 1, Some("a"), "b", true).is_ok());
+    }
+
+    #[test]
     fn resource_links_keep_the_configured_api_prefix() {
         let base = "https://panda.example/panda/api/v1";
         for reference in [
@@ -2223,6 +2467,17 @@ mod tests {
         }
         assert!(resource_blob_url(base, "https://other.example/api/v1/resources/abc-123/blob").is_none());
         assert!(resource_blob_url(base, "/api/v1/resources/a/b/blob").is_none());
+    }
+
+    #[test]
+    fn every_json_body_carries_the_protocol_version() {
+        let added = with_protocol_version(serde_json::json!({ "ids": ["a"], "include_content": false }));
+        assert_eq!(added["protocol_version"], serde_json::json!(PROTOCOL_VERSION));
+        assert_eq!(added["ids"], serde_json::json!(["a"]));
+        let explicit = with_protocol_version(serde_json::json!({ "protocol_version": 9, "ids": [] }));
+        assert_eq!(explicit["protocol_version"], serde_json::json!(9));
+        let list = serde_json::json!([1, 2]);
+        assert_eq!(with_protocol_version(list.clone()), list);
     }
 
     #[test]
@@ -2282,12 +2537,14 @@ mod tests {
 
     #[test]
     fn remote_note_change_keeps_a_dirty_local_draft() {
-        let mut state = PandaState::default();
-        state.active = Some(ActiveMemo { id: "memo-1".into(), ..ActiveMemo::default() });
-        state.saved_title = "Saved".into();
-        state.draft_title = "Local edit".into();
-        state.saved_text = "body".into();
-        state.draft_markdown = "body".into();
+        let mut state = PandaState {
+            active: Some(ActiveMemo { id: "memo-1".into(), ..ActiveMemo::default() }),
+            saved_title: "Saved".into(),
+            draft_title: "Local edit".into(),
+            saved_text: "body".into(),
+            draft_markdown: "body".into(),
+            ..Default::default()
+        };
 
         apply_workspace_sync(
             &mut state,

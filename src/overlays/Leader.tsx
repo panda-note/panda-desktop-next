@@ -21,7 +21,7 @@ function Menu(props: { part: () => LeaderState }) {
           <Each of={part().items} key="index">
             {(item) => (
               <View
-                class={`flex-row ${TERM ? "w-[248px] h-[16px]" : "w-[250px] h-[22px]"} px-[8px] gap-[8px] items-center cursor-pointer hover:bg-surface-raised`}
+                class={`flex-row ${TERM ? "w-[248px] h-[16px]" : "w-1/4 h-[30px]"} min-w-0 px-[8px] gap-[8px] items-center cursor-pointer hover:bg-surface-raised`}
                 role="menuitem"
                 accessibilityLabel={item().label}
                 testID={`leader-${item().key}`}
@@ -34,7 +34,7 @@ function Menu(props: { part: () => LeaderState }) {
                   {item().key}
                 </Text>
                 <Icon name="arrowRight" size={SIZE} class="text-text-faint" />
-                <Text class={item().group ? "text-mode-visual" : "text-foreground"} style={{ fontSize: SIZE }}>
+                <Text class={`min-w-0 flex-1 truncate ${item().group ? "text-mode-visual" : "text-foreground"}`} style={{ fontSize: SIZE }}>
                   {item().label}
                 </Text>
               </View>

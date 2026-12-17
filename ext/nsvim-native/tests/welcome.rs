@@ -16,6 +16,7 @@ fn welcome(dir: &std::path::Path, recent: std::path::PathBuf) -> Flow {
     f
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_welcome_page_shows_and_new_file_opens_a_buffer() {
     let dir = scratch();

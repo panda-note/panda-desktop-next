@@ -20,9 +20,12 @@ use nsh_core::element::desktop::{WindowRef, current_window, quit};
 use nsh_core::prelude::*;
 
 use crate::app::App;
-use crate::app::fx::{Clip, Drag, Effect, Mods, Phase, PointerButton, Tx, WheelEvent};
+use crate::app::fx::{Clip, Drag, Effect, Mods, Phase, PointerButton, Then, Tx, WheelEvent};
 use crate::model::{self, Frame};
 use crate::ui::style::CodeFont;
+
+/// The answer callback of a text prompt drawn in the app window.
+type PromptThen = Then<Result<Option<String>, String>>;
 
 /// The text area's size in cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +52,8 @@ pub struct Session {
     /// The owner of the session. Wake timers run under it, so they live as long as the
     /// session and not only as long as the view that made the update.
     owner: Owner,
+    /// The callback of the prompt drawn in the app window (GUI prompts, not TUI).
+    prompt_then: Stored<Option<PromptThen>>,
     /// The editor's window, once its content is made (`attach`).
     win: Stored<Option<WindowRef>>,
     pub(crate) menus: crate::ui::native_menu::ContextMenus,
@@ -88,6 +93,7 @@ impl Session {
             drag_data: stored(0.0),
             wake: stored(None),
             owner: Owner::current(),
+            prompt_then: stored(None),
             win: stored(None),
             menus: crate::ui::native_menu::ContextMenus::new(),
             frame,
@@ -167,6 +173,25 @@ impl Session {
             self.run(e);
         }
         out
+    }
+
+    /// Tells the views the app changed. `run` writes state after `update_with` already
+    /// delivered, so the effects that only touch the UI ask for a delivery themselves.
+    fn publish(&self) {
+        self.rev.update(|n| *n += 1);
+        self.app.with(|a| crate::bridge::deliver(a));
+    }
+
+    /// Answers the prompt drawn in the app window. `Some(text)` is the default
+    /// (confirm) action, `None` is cancel. The original callback runs with the answer.
+    pub fn answer_prompt(&self, text: Option<String>) {
+        let then = self.prompt_then.replace(None);
+        self.app.with(|a| a.panda.ui_prompt = None);
+        match then {
+            Some(then) => self.update(|a, tx| then(a, Ok(text), tx)),
+            None => self.publish(),
+        }
+        crate::exports::refocus_keys();
     }
 
     /// Keeps the editor's window, for the title, raise and quit. Call it in the window's
@@ -298,6 +323,26 @@ impl Session {
             }
             Effect::Prompt(dialog, text, then) => {
                 use crate::app::fx::Role;
+                if !crate::terminal() {
+                    // The system dialog renders no text field on Windows, so the GUI
+                    // draws its own overlay. Keep the callback until the user answers.
+                    let confirm = dialog.buttons.iter().find(|b| b.2 == Role::Default).map(|b| b.1.clone()).unwrap_or_else(|| "OK".into());
+                    let cancel = dialog.buttons.iter().find(|b| b.2 == Role::Cancel).map(|b| b.1.clone()).unwrap_or_else(|| "Cancel".into());
+                    me.app.with(|a| {
+                        let seq = a.panda.ui_prompt.as_ref().map(|p| p.seq.wrapping_add(1)).unwrap_or(1);
+                        a.panda.ui_prompt = Some(crate::app::panda::UiPrompt {
+                            seq,
+                            title: dialog.title.clone(),
+                            description: dialog.description.clone(),
+                            value: text,
+                            confirm_label: confirm,
+                            cancel_label: cancel,
+                        });
+                    });
+                    me.prompt_then.replace(Some(then));
+                    me.publish();
+                    return;
+                }
                 let accept: Vec<String> = dialog.buttons.iter().filter(|b| b.2 == Role::Default).map(|b| b.0.clone()).collect();
                 let field = nsh_base::AlertDialogInput::new().default_value(text).select_text_on_focus(true).required(true);
                 let mut alert = nsh_base::alert_dialog().title(dialog.title).description(dialog.description).input(field);

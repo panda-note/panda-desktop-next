@@ -41,6 +41,7 @@ fn width(app: &Headless, sel: &str) -> f64 {
     app.screen().layout(sel).unwrap().map(|l| l.bounds.size.width.0 as f64).unwrap_or(0.0)
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn tabs_show_each_file_and_a_click_switches() -> Result<(), String> {
     let dir = scratch();
@@ -59,6 +60,7 @@ fn tabs_show_each_file_and_a_click_switches() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_buffer_line_shows_the_project_folder_over_the_tree() -> Result<(), String> {
     let dir = scratch();
@@ -75,6 +77,7 @@ fn the_buffer_line_shows_the_project_folder_over_the_tree() -> Result<(), String
 
 /// There is no title bar row: the tab bar is the top of the window, and the project folder over
 /// the tree is in line with it.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_tabs_are_the_top_of_the_window() -> Result<(), String> {
     let dir = scratch();
@@ -96,6 +99,7 @@ fn the_tabs_are_the_top_of_the_window() -> Result<(), String> {
 
 /// The tab that shows has a raised background. The other tabs show the background of
 /// the line.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_tab_that_shows_has_its_own_background() -> Result<(), String> {
     let dir = scratch();
@@ -119,6 +123,7 @@ fn the_tab_that_shows_has_its_own_background() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_dirty_file_shows_a_dot_on_its_tab_and_a_plus_in_the_status_line() -> Result<(), String> {
     let dir = scratch();
@@ -135,6 +140,7 @@ fn a_dirty_file_shows_a_dot_on_its_tab_and_a_plus_in_the_status_line() -> Result
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_close_button_closes_a_clean_tab_and_asks_about_a_dirty_one() -> Result<(), String> {
     let dir = scratch();
@@ -160,6 +166,7 @@ fn the_close_button_closes_a_clean_tab_and_asks_about_a_dirty_one() -> Result<()
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_follows_the_mode() -> Result<(), String> {
     let dir = scratch();
@@ -182,6 +189,7 @@ fn the_status_line_follows_the_mode() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_classic_keymap_shows_no_mode_and_a_long_position() -> Result<(), String> {
     let dir = scratch();
@@ -213,6 +221,7 @@ fn the_command_line_shows_what_is_typed_with_a_caret() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn an_unknown_command_shows_an_error() -> Result<(), String> {
     let dir = scratch();
@@ -226,6 +235,7 @@ fn an_unknown_command_shows_an_error() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_tree_opens_and_closes_a_folder() -> Result<(), String> {
     let dir = scratch();
@@ -246,6 +256,7 @@ fn the_tree_opens_and_closes_a_folder() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_click_on_a_file_in_the_tree_opens_it() -> Result<(), String> {
     let dir = scratch();
@@ -265,6 +276,7 @@ fn a_click_on_a_file_in_the_tree_opens_it() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn keys_in_the_tree_open_a_file() -> Result<(), String> {
     let dir = scratch();
@@ -284,6 +296,7 @@ fn keys_in_the_tree_open_a_file() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_wheel_scrolls_the_tree() -> Result<(), String> {
     let dir = scratch();
@@ -319,6 +332,7 @@ fn wheel_until(app: &mut Headless, dy: f32, sel: &str) -> Result<(), String> {
     }
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_drag_on_the_tree_edge_changes_its_width() -> Result<(), String> {
     let dir = scratch();
@@ -334,6 +348,7 @@ fn a_drag_on_the_tree_edge_changes_its_width() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_shows_the_branch_and_the_tree_shows_git_status() -> Result<(), String> {
     let dir = scratch();
@@ -356,6 +371,7 @@ fn the_status_line_shows_the_branch_and_the_tree_shows_git_status() -> Result<()
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn line_blame_shows_who_changed_the_cursor_line_after_its_text() -> Result<(), String> {
     let dir = scratch();
@@ -458,6 +474,7 @@ fn the_command_line_shows_pending_keys_and_a_button_for_the_keys() -> Result<(),
 
 /// The close button is a small square by the mark, not a strip as tall as the tab: a press on
 /// the tab above or below it shows the tab and leaves it open.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_close_button_takes_only_its_square() -> Result<(), String> {
     let dir = scratch();
@@ -492,6 +509,7 @@ fn the_close_button_takes_only_its_square() -> Result<(), String> {
 
 /// The line under the tab bar runs on past the last tab: the bar's end, after its tabs, is as
 /// tall as the bar and reaches from the last tab to the end of the bar.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_end_of_the_tab_bar_takes_the_rest_of_the_bar() -> Result<(), String> {
     let dir = scratch();
@@ -526,6 +544,7 @@ fn tab_in_sight(app: &Headless, id: &str) -> bool {
 
 /// With more tabs than fit, the pane's tab bar scrolls sideways and keeps the tab that shows in
 /// sight, and the tabs stay inside the window.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn many_tabs_scroll_and_keep_the_one_that_shows_in_sight() -> Result<(), String> {
     let dir = scratch();
@@ -551,6 +570,7 @@ fn many_tabs_scroll_and_keep_the_one_that_shows_in_sight() -> Result<(), String>
 /// A tab dragged along the tab bar moves to where it drops, and it shows: the panes are NSH's
 /// `DockArea`. A short drag that does not pass the middle of the
 /// next tab leaves the order as it was.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_dragged_tab_moves_to_where_it_drops() -> Result<(), String> {
     let dir = scratch();

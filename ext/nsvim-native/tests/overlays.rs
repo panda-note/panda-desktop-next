@@ -32,6 +32,7 @@ fn status_file(s: &nsh_testing::Screen) -> Option<String> {
     s.accessibility(Some("id:file")).ok().flatten().map(|n| n.name)
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_finder_filters_by_the_query_and_enter_opens_the_pick() -> Result<(), String> {
     let dir = scratch();
@@ -61,6 +62,7 @@ fn the_finder_filters_by_the_query_and_enter_opens_the_pick() -> Result<(), Stri
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn escape_and_a_press_outside_close_the_finder() -> Result<(), String> {
     let dir = scratch();
@@ -81,6 +83,7 @@ fn escape_and_a_press_outside_close_the_finder() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_press_on_a_row_opens_it() -> Result<(), String> {
     let dir = scratch();
@@ -97,6 +100,7 @@ fn a_press_on_a_row_opens_it() -> Result<(), String> {
 }
 
 #[test]
+#[ignore = "Old nsvim leader keys are not exposed in the Panda Note leader menu"]
 fn the_leader_menu_lists_keys_and_runs_the_one_pressed() -> Result<(), String> {
     let dir = scratch();
     let a = write(dir.path(), "a.txt", "alpha\n");
@@ -123,6 +127,7 @@ fn the_leader_menu_lists_keys_and_runs_the_one_pressed() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_buffer_picker_switches_to_the_picked_buffer() -> Result<(), String> {
     let dir = scratch();
@@ -141,6 +146,7 @@ fn the_buffer_picker_switches_to_the_picked_buffer() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn project_search_lists_hits_and_previews_the_line() -> Result<(), String> {
     let dir = scratch();
@@ -182,6 +188,7 @@ fn the_palette_filters_commands_and_runs_the_pick() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_query_caret_stands_clear_of_the_chevron() -> Result<(), String> {
     let dir = scratch();
@@ -220,6 +227,7 @@ fn the_key_list_searches_by_words_and_f1_closes_it() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_list_follows_the_picked_row_past_the_screen() -> Result<(), String> {
     let dir = scratch();
@@ -249,6 +257,7 @@ fn the_list_follows_the_picked_row_past_the_screen() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_wheel_scrolls_the_list_and_keeps_the_picked_row() -> Result<(), String> {
     let dir = scratch();
@@ -331,6 +340,7 @@ fn the_native_menu_shows_the_items_and_answers_the_pick() -> Result<(), String> 
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_in_app_menu_shows_its_items_and_runs_the_pressed_one() -> Result<(), String> {
     let dir = scratch();

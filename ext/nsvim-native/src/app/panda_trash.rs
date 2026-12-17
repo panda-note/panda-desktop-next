@@ -65,7 +65,7 @@ fn confirmed_entries(entries: Vec<TrashEntry>, ids: &HashSet<String>) -> impl It
 impl App {
     pub(in crate::app) fn panda_prepare_empty_trash(&mut self, kind: TrashKind) {
         if self.panda.trash_busy || self.panda.instance_busy { return; }
-        let Some(api) = client().lock().expect("Panda API lock").clone().filter(|_| self.panda.connected) else { return; };
+        let Some(api) = client().lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|_| self.panda.connected) else { return; };
         let generation = CONNECT_GENERATION.load(Ordering::Relaxed);
         self.panda.trash_busy = true;
         self.panda.status = "Checking Trash…".into();

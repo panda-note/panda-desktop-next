@@ -26,7 +26,7 @@ impl App {
         if self.panda.journal_pending {
             return;
         }
-        let api = client().lock().expect("Panda API lock").clone();
+        let api = client().lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(api) = api.filter(|_| self.panda.connected) else {
             self.panda_queue_ui("instance");
             return;
@@ -147,7 +147,7 @@ mod tests {
                             2 => ("12", "year", "month", 2),
                             _ => panic!("duplicate journal folder"),
                         };
-                        assert_eq!(body, json!({ "name": title, "parent_id": parent }));
+                        assert_eq!(body, json!({ "name": title, "parent_id": parent, "protocol_version": super::super::PROTOCOL_VERSION }));
                         let row = folder(id, Some(parent), title, depth);
                         notebooks.push(row.clone());
                         row

@@ -40,6 +40,8 @@ pub struct PandaSearchHit {
 pub struct PandaGlobalSearch {
     pub query: String,
     pub results: Vec<PandaSearchHit>,
+    /// Matching tasks, so a query finds todos as well as notes.
+    pub todos: Vec<PandaTodo>,
     pub loading: bool,
     pub local_only: bool,
 }
@@ -55,9 +57,34 @@ pub struct PandaTodo {
     pub linked_memo_id: String,
 }
 
+/// The editor's code font, so the preview sets its text in the same family, size and row
+/// height: switching between editing and reading moves no line.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PandaEditorFont {
+    pub family: String,
+    pub size: f64,
+    pub row_height: f64,
+}
+
+/// A text prompt the app asks for in its own window. The system dialog has no
+/// text field on Windows, so prompts are shown as an in-app overlay instead.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct PandaPrompt {
+    pub seq: f64,
+    pub title: String,
+    pub description: String,
+    pub value: String,
+    pub confirm_label: String,
+    pub cancel_label: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PandaViewState {
     pub confirm_permanent_delete: bool,
+    /// Whether notes are formatted with comrak before a save (on by default).
+    pub auto_format: bool,
+    /// The editor's text, so the preview reads in the same type.
+    pub editor_font: PandaEditorFont,
     pub journal_folder: String,
     pub show_menus: bool,
     pub server_url: String,
@@ -95,6 +122,9 @@ pub struct PandaViewState {
     pub todo_composer_seq: f64,
     pub ui_command: String,
     pub ui_command_seq: f64,
+    /// The vim buffer the Quick Capture window draws (`TextArea doc={…}`); 0 until it binds.
+    pub capture_doc: f64,
+    pub prompt: PandaPrompt,
     pub has_active_memo: bool,
     pub active_memo_id: String,
     pub active_notebook_id: String,
@@ -113,6 +143,12 @@ fn view(a: &App) -> PandaViewState {
     let p = &a.panda;
     PandaViewState {
         confirm_permanent_delete: p.confirm_permanent_delete,
+        auto_format: p.auto_format,
+        editor_font: PandaEditorFont {
+            family: a.font_family.to_string(),
+            size: a.cfg.font.size as f64,
+            row_height: crate::geometry::row_height(a) as f64,
+        },
         journal_folder: p.journal_folder.clone(),
         show_menus: a.cfg.ui.show_menus,
         server_url: p.server_url.clone(),
@@ -140,7 +176,7 @@ fn view(a: &App) -> PandaViewState {
         memos: p
             .memos
             .iter()
-            .filter(|m| p.selected_tag.as_ref().is_none_or(|tag| m.tags.contains(tag)))
+            .filter(|m| p.selected_tag.as_ref().is_none_or(|tag| m.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))))
             .filter(|m| !p.pinned_only || m.is_pinned)
             .filter(|m| !p.archived_only || m.is_archived)
             .map(|m| PandaMemo {
@@ -190,19 +226,47 @@ fn view(a: &App) -> PandaViewState {
         search: p.search.clone(),
         global_search: PandaGlobalSearch {
             query: p.global_search.query.clone(),
-            results: p.global_search.results.iter().map(|memo| PandaSearchHit {
-                id: memo.id.clone(),
-                title: memo.display_title().to_owned(),
-                notebook_id: memo.notebook_id.clone(),
-                excerpt: memo.excerpt.clone(),
-            }).collect(),
+            results: p
+                .global_search
+                .results
+                .iter()
+                .map(|memo| PandaSearchHit {
+                    id: memo.id.clone(),
+                    title: memo.display_title().to_owned(),
+                    notebook_id: memo.notebook_id.clone(),
+                    excerpt: memo.excerpt.clone(),
+                })
+                .collect(),
             loading: p.global_search.loading,
             local_only: p.global_search.local_only,
+            todos: p
+                .global_search
+                .todos
+                .iter()
+                .map(|todo| PandaTodo {
+                    id: todo.id.clone(),
+                    title: todo.title.clone(),
+                    completed: todo.status == "completed",
+                    due_date: todo.due_date.clone().unwrap_or_default(),
+                    priority: todo.priority,
+                    note: todo.note.clone(),
+                    linked_memo_id: todo.linked_memo_id.clone().unwrap_or_default(),
+                })
+                .collect(),
         },
         showing_todos: p.showing_todos,
         todo_composer_seq: p.todo_composer_seq as f64,
         ui_command: p.ui_command.clone(),
         ui_command_seq: p.ui_command_seq as f64,
+        capture_doc: p.capture_doc.map(|id| id as f64).unwrap_or(0.0),
+        prompt: PandaPrompt {
+            seq: p.ui_prompt.as_ref().map(|prompt| prompt.seq as f64).unwrap_or(0.0),
+            title: p.ui_prompt.as_ref().map(|prompt| prompt.title.clone()).unwrap_or_default(),
+            description: p.ui_prompt.as_ref().map(|prompt| prompt.description.clone()).unwrap_or_default(),
+            value: p.ui_prompt.as_ref().map(|prompt| prompt.value.clone()).unwrap_or_default(),
+            confirm_label: p.ui_prompt.as_ref().map(|prompt| prompt.confirm_label.clone()).unwrap_or_default(),
+            cancel_label: p.ui_prompt.as_ref().map(|prompt| prompt.cancel_label.clone()).unwrap_or_default(),
+        },
         has_active_memo: p.active.is_some(),
         active_memo_id: p.active.as_ref().map(|memo| memo.id.clone()).unwrap_or_default(),
         active_notebook_id: p.active.as_ref().map(|memo| memo.notebook_id.clone()).unwrap_or_default(),
@@ -222,7 +286,8 @@ fn view(a: &App) -> PandaViewState {
             "Save failed"
         } else {
             "Saving…"
-        }.into(),
+        }
+        .into(),
         conflict: p.conflict,
         editor_doc_id: p.editor_doc_id.map(|id| id as f64).unwrap_or(0.0),
     }
@@ -237,6 +302,12 @@ impl Panda {
     /// Subscribe to workspace state changes.
     pub fn on_change(#[args(state)] listener: Callback<PandaViewState>) -> Stop {
         crate::bridge::subscribe(view, listener)
+    }
+
+    /// Answers the in-app text prompt. `Some(text)` confirms with what was typed,
+    /// `None` cancels. Ignored when no prompt is open.
+    pub fn answer_prompt(text: Option<String>) {
+        crate::bridge::send(move |s| s.answer_prompt(text));
     }
 
     /// Connect to a Panda Server API endpoint.
@@ -281,6 +352,11 @@ impl Panda {
     /// Save the preference that asks before permanently deleting a note.
     pub fn set_confirm_permanent_delete(enabled: bool) {
         crate::bridge::update(move |a, _| a.panda_set_confirm_permanent_delete(enabled));
+    }
+
+    /// Turn the CommonMark format-on-save of notes on or off.
+    pub fn set_auto_format(enabled: bool) {
+        crate::bridge::update(move |a, _| a.panda_set_auto_format(enabled));
     }
 
     /// Save the notebook path that contains the year and month folders.
@@ -345,6 +421,16 @@ impl Panda {
     /// Show or hide the notes trash.
     pub fn show_trash(show: bool) {
         crate::bridge::update(move |a, _| a.panda_show_trash(show));
+    }
+
+    /// Set the theme to an explicit `light` or `dark` mode and save it, as the leader's
+    /// toggle does after reading the appearance actually shown (which may follow the OS).
+    pub fn set_theme(mode: String) {
+        let mode = if mode == "light" { "light" } else { "dark" };
+        crate::bridge::update(move |a, _| {
+            a.set_option("theme", mode);
+            a.write_config();
+        });
     }
 
     /// Save the note's comma-separated tags.
@@ -439,12 +525,15 @@ impl Panda {
             }
             thread::spawn(move || {
                 let matches = App::panda_find_linked_notes(&server, &query).map(|notes| {
-                    notes.into_iter().map(|memo| PandaSearchHit {
-                        title: memo.display_title().to_owned(),
-                        id: memo.id,
-                        notebook_id: memo.notebook_id,
-                        excerpt: memo.excerpt,
-                    }).collect()
+                    notes
+                        .into_iter()
+                        .map(|memo| PandaSearchHit {
+                            title: memo.display_title().to_owned(),
+                            id: memo.id,
+                            notebook_id: memo.notebook_id,
+                            excerpt: memo.excerpt,
+                        })
+                        .collect()
                 });
                 let _ = reply.send(matches);
             });
@@ -472,6 +561,11 @@ impl Panda {
         crate::bridge::update(move |a, _| a.panda_select_todo(todo_id));
     }
 
+    /// Open the task workspace on one task, even when the current filter would hide it.
+    pub fn open_todo(todo_id: String) {
+        crate::bridge::update(move |a, _| a.panda_open_todo(todo_id));
+    }
+
     /// Change the selected task title draft.
     pub fn edit_todo_title(value: String) {
         crate::bridge::update(move |a, _| a.panda.todo_draft.title = value);
@@ -490,10 +584,7 @@ impl Panda {
     /// Change the selected task's linked note.
     pub fn edit_todo_linked_memo(server: String, todo: String, value: String) {
         crate::bridge::update(move |a, _| {
-            if a.panda.server_url == server
-                && a.panda.selected_todo.as_deref() == Some(todo.as_str())
-                && a.panda.todo_filter != "trash"
-            {
+            if a.panda.server_url == server && a.panda.selected_todo.as_deref() == Some(todo.as_str()) && a.panda.todo_filter != "trash" {
                 a.panda.todo_draft.linked_memo_id = (!value.is_empty()).then_some(value);
             }
         });
@@ -512,6 +603,12 @@ impl Panda {
     /// Move a task to the server trash.
     pub fn trash_todo(todo_id: String) {
         crate::bridge::update(move |a, _| a.panda_trash_todo(todo_id));
+    }
+
+    /// Resolve a sync conflict: keep the local draft and write it over the server version, or
+    /// discard it and take the server's note.
+    pub fn resolve_conflict(keep_local: bool) {
+        crate::bridge::update(move |a, _| a.panda_resolve_conflict(keep_local));
     }
 
     /// Update the active note's Markdown.
@@ -536,6 +633,38 @@ impl Panda {
     /// Bind (or refresh) the vim buffer used for Source-mode memo editing.
     pub fn bind_editor() {
         crate::bridge::update(|a, _| a.panda_bind_editor_doc());
+    }
+
+    /// Bind the vim buffer the Quick Capture window draws. Call it when that window opens: it
+    /// then draws `TextArea doc={state().captureDoc}` and the keys type into it.
+    pub fn bind_capture() {
+        crate::bridge::update(|a, _| a.panda_bind_capture());
+    }
+
+    /// What the Quick Capture window holds, as the editor has it now.
+    pub async fn capture_text() -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (done, text) = tokio::sync::oneshot::channel();
+            crate::bridge::send(move |s| {
+                let _ = done.send(s.read(|a| a.panda_capture_text()));
+            });
+            text.await.unwrap_or_default()
+        }
+        #[cfg(target_arch = "wasm32")]
+        String::new()
+    }
+
+    /// Tell the editor whether the Quick Capture window has the keys: with them, they type the
+    /// capture; without them, they type the note behind it.
+    pub fn capture_focus(focused: bool) {
+        crate::bridge::update(move |a, _| a.panda_capture_focus(focused));
+    }
+
+    /// Drop the capture buffer, so the next capture starts empty, and give the keys back to the
+    /// note the workspace had open.
+    pub fn close_capture() {
+        crate::bridge::update(|a, _| a.panda_close_capture());
     }
 
     /// Load a private image from the local cache or the selected Panda instance.

@@ -23,6 +23,8 @@ struct Scope {
 pub(crate) struct GlobalSearch {
     pub query: String,
     pub results: Vec<MemoRecord>,
+    /// Tasks whose title or note matches the query, shown beside the note hits.
+    pub todos: Vec<super::TodoRecord>,
     pub loading: bool,
     pub local_only: bool,
     token: Arc<AtomicU64>,
@@ -33,6 +35,7 @@ impl GlobalSearch {
         self.token.fetch_add(1, Ordering::Relaxed);
         self.query.clear();
         self.results.clear();
+        self.todos.clear();
         self.loading = false;
         self.local_only = false;
     }
@@ -69,6 +72,16 @@ impl SearchTarget {
             _ => {}
         }
     }
+
+    /// Publish the task hits for a global query. List searches keep their task list untouched.
+    fn publish_todos(self, state: &mut PandaState, mut todos: Vec<super::TodoRecord>) {
+        if let Self::Global(expected) = self
+            && state.global_search.token.load(Ordering::Relaxed) == expected
+        {
+            todos.truncate(50);
+            state.global_search.todos = todos;
+        }
+    }
 }
 
 impl Scope {
@@ -86,24 +99,50 @@ impl Scope {
     }
 }
 
+/// Case-insensitive substring test with no allocation for ASCII text. `needle` must already be
+/// folded to lowercase (the search query is folded once, before matching). Non-ASCII text still
+/// folds through `to_lowercase`, so CJK and accented queries keep the same semantics.
+fn contains_folded(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() {
+        let bytes = needle.as_bytes();
+        return haystack.as_bytes().windows(bytes.len()).any(|window| window.eq_ignore_ascii_case(bytes));
+    }
+    haystack.to_lowercase().contains(needle)
+}
+
 fn metadata_matches(row: &MemoRecord, query: &str) -> bool {
     query.is_empty()
-        || row.display_title().to_lowercase().contains(query)
-        || row.excerpt.to_lowercase().contains(query)
-        || row.tags.iter().any(|tag| tag.to_lowercase().contains(query))
+        || contains_folded(row.display_title(), query)
+        || contains_folded(&row.excerpt, query)
+        || row.tags.iter().any(|tag| contains_folded(tag, query))
 }
 
 fn body_matches(row: &MemoRecord, note: &super::ActiveMemo, query: &str) -> bool {
     note.id == row.id
         && note.content_hash == row.content_hash
         && (!row.content_hash.is_empty() || note.revision == row.revision)
-        && note.markdown.to_lowercase().contains(query)
+        && contains_folded(&note.markdown, query)
 }
 
 fn merge_results(mut server: Vec<MemoRecord>, local: Vec<MemoRecord>) -> Vec<MemoRecord> {
     let mut seen: HashSet<_> = server.iter().map(|row| row.id.clone()).collect();
     server.extend(local.into_iter().filter(|row| seen.insert(row.id.clone())));
     server
+}
+
+/// Tasks whose title or note holds the query. Deleted tasks stay out, so a search never
+/// surfaces something the task list cannot open.
+fn matching_todos(todos: &[super::TodoRecord], query: &str) -> Vec<super::TodoRecord> {
+    todos
+        .iter()
+        .filter(|todo| {
+            !todo.is_deleted && (contains_folded(&todo.title, query) || contains_folded(&todo.note, query))
+        })
+        .cloned()
+        .collect()
 }
 
 fn match_excerpt(markdown: &str, query: &str) -> Option<String> {
@@ -144,13 +183,20 @@ impl App {
         let generation = CONNECT_GENERATION.load(Ordering::Relaxed);
         let needle = query.trim().to_lowercase();
         let url = self.panda.server_url.clone();
-        let api = client().lock().expect("Panda API lock").clone().filter(|_| self.panda.connected);
+        let api = client().lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|_| self.panda.connected);
         let source = self.panda.snapshot.as_ref().map_or(self.panda.memos.as_slice(), cache::Snapshot::memos_for_search);
         let candidates: Vec<_> = source.iter().filter(|row| scope.includes(row)).cloned().collect();
+        let todo_source = self.panda.snapshot.as_ref().map_or(self.panda.todos.as_slice(), cache::Snapshot::todos_for_search);
+        let todo_hits = if target.is_global() && !needle.is_empty() {
+            matching_todos(todo_source, &needle)
+        } else {
+            Vec::new()
+        };
         let immediate = candidates.iter().filter(|row| metadata_matches(row, &needle)).cloned().collect();
         let scan_local = !needle.is_empty() && !url.is_empty() && !candidates.is_empty();
         let loading = api.is_some() || scan_local;
         target.publish(&mut self.panda, immediate, loading, None);
+        target.publish_todos(&mut self.panda, todo_hits);
         if !loading {
             return;
         }

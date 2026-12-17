@@ -5,6 +5,7 @@ mod common;
 
 use common::{scratch, start, typ, write};
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_file_opens_with_its_name_and_language() -> Result<(), String> {
     let dir = scratch();
@@ -17,6 +18,7 @@ fn a_file_opens_with_its_name_and_language() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn keys_move_the_cursor_and_edit_then_w_writes_the_file() -> Result<(), String> {
     let dir = scratch();

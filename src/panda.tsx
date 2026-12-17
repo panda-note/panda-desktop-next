@@ -1,16 +1,19 @@
-import { effect, keymap, Scroll, signal, Text, UrlScheme, View, type ContextMenuEvent, type InputRef } from "nsh";
+import { colorScheme, effect, keymap, Scroll, signal, Text, UrlScheme, View, type ContextMenuEvent, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { currentWindow, GlobalShortcut, isAvailable as hasWindows, Window, type WindowRef } from "nsh/desktop";
-import { Icon, Panda, type PandaViewState, Shell, TextArea } from "nsvim-native";
+import { CaptureEditor, Icon, Panda, type IconName, type PandaViewState, Shell, TextArea } from "nsvim-native";
 import { AppTitleBar } from "./app-title-bar";
 import { CommandLine } from "./command-line";
 import { GlobalNoteSearch } from "./global-note-search";
 import { NoteActions, NoteToolButton } from "./note-actions";
 import { NotePreview } from "./note-preview";
 import { NoteWindowHeader, openNoteWindow, POP_OUT_SHORTCUT } from "./note-window";
+import { Overlays } from "./overlays/Overlays";
+import { PromptOverlay } from "./prompt";
 import { searchNavigation, SearchResult } from "./search-navigation";
 import { openInstanceSettings } from "./settings/instance-focus";
 import { TaskRow, TodoDetail } from "./todo-detail";
+import { TodoSearchPopup } from "./todo-search";
 
 const blank: PandaViewState = {
   confirmPermanentDelete: true, journalFolder: "Journal", showMenus: false, serverUrl: "", serverProfiles: [],
@@ -19,8 +22,10 @@ const blank: PandaViewState = {
   activeTodoId: "", activeTodoTitle: "", activeTodoNote: "", activeTodoDueDate: "", activeTodoPriority: "",
   activeTodoLinkedMemoId: "", todoEditorDocId: 0, todoDirty: false, todoSaving: false, selectedNotebook: "",
   tags: [], selectedTag: "", pinnedOnly: false, archivedOnly: false, trash: false, search: "",
-  globalSearch: { query: "", results: [], loading: false, localOnly: false }, showingTodos: false,
-  todoComposerSeq: 0, uiCommand: "", uiCommandSeq: 0, hasActiveMemo: false, activeMemoId: "", activeNotebookId: "",
+  globalSearch: { query: "", results: [], loading: false, localOnly: false, todos: [] }, showingTodos: false,
+  todoComposerSeq: 0, uiCommand: "", uiCommandSeq: 0,
+  prompt: { seq: 0, title: "", description: "", value: "", confirmLabel: "", cancelLabel: "" },
+  hasActiveMemo: false, activeMemoId: "", activeNotebookId: "",
   activeTitle: "", activeTags: "", markdown: "", saving: false, saveStatus: "", conflict: false, editorDocId: 0,
 };
 
@@ -50,18 +55,34 @@ function context(target: string, id: string, event: ContextMenuEvent) {
 }
 
 const captureShortcut = "ctrl+shift+space";
+const TODO_FILTERS: { id: string; label: string; icon: IconName }[] = [
+  { id: "all", label: "All Tasks", icon: "listTodo" },
+  { id: "inbox", label: "Inbox", icon: "inbox" },
+  { id: "today", label: "Today", icon: "calendarDays" },
+  { id: "upcoming", label: "Upcoming", icon: "calendarClock" },
+  { id: "completed", label: "Completed", icon: "circleCheck" },
+  { id: "trash", label: "Trash", icon: "trash" },
+];
 
 function QuickCaptureWindow() {
   const win = currentWindow();
-  const body = signal("");
+  const view = signal<PandaViewState | null>(null);
   const saving = signal(false);
   const error = signal("");
+  // The capture is a vim buffer of its own: the window draws the editor Rust fills, so the
+  // keys (and the mode) are the editor's. It binds when the window opens.
+  effect(() => Panda.onChange((next) => view.set(next)));
+  effect(() => { Panda.bindCapture(); });
+  effect(() => win.on("close", () => Panda.closeCapture()));
+  const doc = () => view()?.captureDoc ?? 0;
   async function submit() {
-    if (!body().trim() || saving()) return;
+    if (saving()) return;
+    const text = await Panda.captureText();
+    if (!text.trim()) return;
     saving.set(true);
     error.set("");
     try {
-      const message = await Panda.quickCapture(body());
+      const message = await Panda.quickCapture(text);
       if (message) error.set(message);
       else win.close();
     } catch {
@@ -70,29 +91,52 @@ function QuickCaptureWindow() {
       saving.set(false);
     }
   }
-  effect(() => keymap.bind("ctrl+enter", submit, { when: "always", scope: "window" }));
+  // The editor's hidden input has the keys while a capture is typed, so the binding comes
+  // before it: Enter with Ctrl takes the capture instead of inserting a line.
+  effect(() => keymap.bind("ctrl+enter", submit, { when: "always", scope: "window", overFocused: true }));
+  // `:wq` here writes the capture and closes this window; `:q` only closes it. Neither quits
+  // the app, which is what a quit would do if it reached the main window.
+  let handledQuit = 0;
+  effect(() => {
+    const next = view();
+    if (!next || next.uiCommandSeq === handledQuit) return;
+    handledQuit = next.uiCommandSeq;
+    if (next.uiCommand === "capture-submit") void submit();
+    else if (next.uiCommand === "capture-close") win.close();
+  });
   return (
-    <View class="min-h-0 flex-1 bg-background">
-      <NoteWindowHeader title="Quick Capture" closeLabel="Close Quick Capture" closeTestID="quick-capture-close" onClose={() => win.close()} />
-      <View class="min-h-0 flex-1 gap-3 p-4">
-        <Input value={body()} onChange={({ value }) => body.set(value)} autoFocus multiline
-          testID="quick-capture-body" accessibilityLabel="Quick capture content" placeholder="Capture a note…"
-          class="min-h-0 flex-1 rounded-(--radius) border border-input bg-background p-3 text-sm text-foreground" />
-        <If when={!!error()}><Text class="text-xs text-destructive">{error()}</Text></If>
-        <Button onPress={submit} disabled={!body().trim() || saving()} testID="quick-capture-submit"
-          class="h-8 items-center justify-center self-end rounded-(--radius) bg-primary px-4 disabled:opacity-50">
-          <Text class="text-sm font-medium text-primary-foreground">{saving() ? "Saving…" : "Capture"}</Text>
-        </Button>
+    <CaptureEditor>
+      <View class="min-h-0 flex-1 bg-background">
+        <NoteWindowHeader title="Quick Capture" closeLabel="Close Quick Capture" closeTestID="quick-capture-close" onClose={() => win.close()} />
+        <View class="min-h-0 flex-1 px-4 pb-2 pt-3" testID="quick-capture-body">
+          <If when={doc() > 0}>
+            <TextArea doc={doc()} />
+          </If>
+        </View>
+        <If when={!!error()}>
+          <Text class="shrink-0 px-4 pb-1 text-xs text-destructive" testID="quick-capture-error">{error()}</Text>
+        </If>
+        {/* The status line of the editor: the vim mode, its messages, and the key that takes
+            the capture. There is no button; a capture is written as a note is. */}
+        <CommandLine showMode testID="quick-capture-status"
+          workspaceStatus={saving() ? "Saving…" : `${keymap.label("ctrl+enter")} to capture`} />
       </View>
-    </View>
+    </CaptureEditor>
   );
 }
 
 function openCapture() {
-  if (hasWindows) Window.open(QuickCaptureWindow, {
-    id: "quick-capture", kind: "panel", frame: "none", titleBar: { style: "hidden" },
+  if (!hasWindows) return;
+  // Bind the capture buffer before the window exists: it then draws the buffer at once, and a
+  // key typed as the window opens cannot land in the note behind it.
+  Panda.bindCapture();
+  Window.open(QuickCaptureWindow, {
+    // A normal window takes the keyboard. A panel may open without activating, and then the
+    // keys (and the input method) go to the note behind it.
+    id: "quick-capture", kind: "normal", frame: "none", titleBar: { style: "hidden" },
     title: "Quick Capture", defaultSize: { width: 640, height: 360 }, defaultPosition: "center",
-    closeOnEscape: true, activate: true, resizable: true,
+    // Escape is the editor's key here (it leaves Insert mode), so the window does not close on it.
+    activate: true, focusable: true, resizable: true, taskbar: false, closeOnEscape: false,
   });
 }
 
@@ -107,7 +151,6 @@ export function PandaDesktop() {
   const popout = signal<WindowRef | null>(null);
   const mainWindow = hasWindows ? currentWindow() : null;
   let todoInput: InputRef | undefined;
-  let handledComposer = 0;
   let handledCommand = 0;
 
   const tasks = () => state().todos.filter((todo) => todo.title.toLowerCase().includes(taskQuery().trim().toLowerCase()));
@@ -121,6 +164,16 @@ export function PandaDesktop() {
     preview.set(!preview());
     if (!preview()) enterSource();
   };
+  // The tags editor opens over the note: a press on Save keeps what was typed, anything else
+  // leaves the note's tags as they were.
+  const closeTags = () => {
+    editTags.set(false);
+    Shell.focusKeys();
+  };
+  const saveTags = () => {
+    Panda.updateTags(tags());
+    closeTags();
+  };
   const popOut = (pinned = false) => {
     if (!mainWindow || !state().hasActiveMemo || state().trash || state().showingTodos) return;
     const existing = popout();
@@ -128,13 +181,6 @@ export function PandaDesktop() {
     if (state().editorDocId === 0) Panda.bindEditor();
     popout.set(openNoteWindow(state, mainWindow, () => popout.set(null), pinned));
   };
-  const focusTodoComposer = () => {
-    const current = state().todoComposerSeq;
-    if (!todoInput || !current || current === handledComposer || !state().showingTodos) return;
-    handledComposer = current;
-    todoInput.focus();
-  };
-
   Panda.onChange((next) => {
     const previous = state();
     if (next.activeMemoId !== previous.activeMemoId || next.serverUrl !== previous.serverUrl) {
@@ -152,9 +198,15 @@ export function PandaDesktop() {
       case "pop-out-note": popOut(); break;
       case "pin-note-window": if (!popout()) popOut(true); break;
       case "edit-tags": tags.set(next.activeTags); editTags.set(true); break;
+      case "toggle-todos": Panda.showTodos(!state().showingTodos); Shell.focusKeys(); break;
+      case "toggle-theme": Panda.setTheme(colorScheme() === "dark" ? "light" : "dark"); Shell.focusKeys(); break;
     }
   });
-  effect(focusTodoComposer);
+  // Escape leaves the tags editor and keeps the note's tags as they were.
+  effect(() => {
+    if (!editTags()) return;
+    return keymap.bind("escape", closeTags);
+  });
   effect(() => keymap.bind("mod+shift+n", () => Panda.composeTodo(), { when: "always" }));
   effect(() => keymap.bind("mod+n", () => { if (state().connected && !state().trash) Panda.createMemo(); }));
   effect(() => keymap.bind("mod+shift+j", () => Panda.openToday(), { when: "always" }));
@@ -173,9 +225,10 @@ export function PandaDesktop() {
     return () => { stopKey(); stopScheme(); GlobalShortcut.unregister(captureShortcut); };
   });
 
-  const nav = (label: string, id: string, selected: boolean, action: () => void) => (
+  const nav = (label: string, icon: IconName, id: string, selected: boolean, action: () => void) => (
     <Button selected={selected} onPress={action} onContextMenu={(event) => context("notes", id, event)}
-      testID={`panda-nav-${id}`} class="h-7 flex-row items-center rounded-(--radius) px-2 hover:bg-muted selected:bg-accent">
+      testID={`panda-nav-${id}`} class="h-7 flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-primary/12 selected:bg-primary/20">
+      <Icon name={icon} size={14} class="shrink-0 text-muted-foreground" />
       <Text class="text-sm text-foreground">{label}</Text>
     </Button>
   );
@@ -192,7 +245,7 @@ export function PandaDesktop() {
           </Button>
         </If>
         <Button selected={state().selectedNotebook === node().id} onPress={() => Panda.filterNotebook(node().id)}
-          class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius) px-1 hover:bg-muted selected:bg-accent">
+          class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius) px-1 hover:bg-primary/12 selected:bg-primary/20">
           <Icon name="notebook" size={14} class="text-muted-foreground" />
           <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{node().name}</Text>
         </Button>
@@ -208,13 +261,20 @@ export function PandaDesktop() {
     if (!state().connected || !title || state().loading) return;
     Panda.addTodo(title);
     draft.set("");
-    Shell.focusKeys();
+    // Keep the caret in the composer so several tasks can be added in a row.
+    todoInput?.focus();
   };
+
+  // What autosave says about the open note. The workspace status stays quiet while it shows,
+  // so the bar does not say "Synced" beside "Autosave · Saved".
+  const saveStatus = () =>
+    state().hasActiveMemo && !state().showingTodos && !popout() ? state().saveStatus : "";
 
   const workspaceStatus = () => {
     const { instanceBusy, instanceStatus, syncing, status } = state();
     if (instanceBusy && instanceStatus.startsWith("Connecting")) return instanceStatus;
     if (syncing) return "Syncing…";
+    if (status === "Synced" && saveStatus()) return "";
     return ["Connected", "Saving", "Saved"].includes(status) ? "" : status;
   };
 
@@ -223,20 +283,22 @@ export function PandaDesktop() {
       <AppTitleBar showMenus={state().showMenus}
         search={<GlobalNoteSearch state={state} onSelect={(hit) => openNote(hit.id)} />} />
       <View class="min-h-0 flex-1 flex-row">
-        <View class="w-[210px] shrink-0 border-r border-border bg-muted/30">
-          <View class="h-9 flex-row gap-1 border-b border-border p-1">
-            <Button selected={!state().showingTodos} onPress={() => Panda.showTodos(false)} class="flex-1 items-center justify-center rounded selected:bg-accent hover:bg-muted">
+        <View class="w-[210px] shrink-0 border-r border-border bg-muted/50">
+          <View class="h-10 flex-row items-center gap-1 border-b border-border p-1">
+            <Button selected={!state().showingTodos} onPress={() => Panda.showTodos(false)} class="h-8 flex-1 flex-row items-center justify-center gap-1.5 rounded selected:bg-primary/20 hover:bg-primary/12">
+              <Icon name="notebook" size={14} class="text-muted-foreground" />
               <Text class="text-sm text-foreground">Notes</Text>
             </Button>
-            <Button selected={state().showingTodos} onPress={() => Panda.showTodos(true)} class="flex-1 items-center justify-center rounded selected:bg-accent hover:bg-muted">
+            <Button selected={state().showingTodos} onPress={() => Panda.showTodos(true)} class="h-8 flex-1 flex-row items-center justify-center gap-1.5 rounded selected:bg-primary/20 hover:bg-primary/12">
+              <Icon name="listTodo" size={14} class="text-muted-foreground" />
               <Text class="text-sm text-foreground">Todos</Text>
             </Button>
           </View>
           <Scroll class="min-h-0 flex-1 p-1">
             <If when={state().showingTodos} else={
               <>
-                {nav("All Notes", "all", !state().selectedNotebook && !state().selectedTag && !state().pinnedOnly && !state().archivedOnly && !state().trash, () => Panda.filterNotebook(""))}
-                {nav("Pinned", "pinned", state().pinnedOnly, () => Panda.showPinned(true))}
+                {nav("All Notes", "notebook", "all", !state().selectedNotebook && !state().selectedTag && !state().pinnedOnly && !state().archivedOnly && !state().trash, () => Panda.filterNotebook(""))}
+                {nav("Pinned", "pin", "pinned", state().pinnedOnly, () => Panda.showPinned(true))}
                 <View class="mt-2 h-7 flex-row items-center justify-between px-2">
                   <Text class="text-xs text-muted-foreground">Notebooks</Text>
                   <NoteToolButton icon="plus" label="New notebook" testID="panda-new-notebook" onPress={() => Panda.promptNotebook()} />
@@ -244,33 +306,44 @@ export function PandaDesktop() {
                 <Each of={notebookTree(state().notebooks)} key={(row: NotebookNode) => row.id}>{(row) => renderNotebook(row, 0)}</Each>
                 <If when={!!state().tags.length}>
                   <Text class="px-2 pb-1 pt-3 text-xs text-muted-foreground">Tags</Text>
-                  <Each of={state().tags} key="index">{(tag) => nav(`# ${tag()}`, `tag:${tag()}`, state().selectedTag === tag(), () => Panda.filterTag(tag()))}</Each>
+                  <View class="flex-row flex-wrap gap-1 px-2">
+                    <Each of={state().tags} key="index">{(tag) =>
+                      <Button selected={state().selectedTag === tag()} onPress={() => Panda.filterTag(tag())}
+                        onContextMenu={(event) => context("notes", `tag:${tag()}`, event)}
+                        testID={`panda-nav-tag:${tag()}`}
+                        class="h-6 max-w-[190px] flex-row items-center gap-1 rounded-(--radius) border border-border px-1.5 hover:bg-primary/12 selected:bg-primary/20">
+                        <Icon name="hash" size={12} class="shrink-0 text-muted-foreground" />
+                        <Text class="truncate text-xs text-foreground">{tag()}</Text>
+                      </Button>}
+                    </Each>
+                  </View>
                 </If>
-                {nav("Archive", "archive", state().archivedOnly, () => Panda.showArchived(true))}
-                {nav("Trash", "trash", state().trash, () => Panda.showTrash(true))}
+                {nav("Archive", "archive", "archive", state().archivedOnly, () => Panda.showArchived(true))}
+                {nav("Trash", "trash", "trash", state().trash, () => Panda.showTrash(true))}
               </>
             }>
-              <Each of={["all", "inbox", "today", "upcoming", "completed", "trash"]} key={(filter: string) => filter}>
-                {(filter) => <Button onPress={() => Panda.filterTodos(filter())} selected={state().todoFilter === filter()}
-                  onContextMenu={(event) => context("tasks", filter(), event)}
-                  class="h-7 items-start justify-center rounded px-2 hover:bg-muted selected:bg-accent">
-                  <Text class="text-sm capitalize text-foreground">{filter()}</Text>
+              <Each of={TODO_FILTERS} key={(filter: (typeof TODO_FILTERS)[number]) => filter.id}>{(filter) =>
+                <Button onPress={() => Panda.filterTodos(filter().id)} selected={state().todoFilter === filter().id}
+                  onContextMenu={(event) => context("tasks", filter().id, event)}
+                  class="h-7 flex-row items-center gap-2 rounded px-2 hover:bg-primary/12 selected:bg-primary/20">
+                  <Icon name={filter().icon} size={14} class="shrink-0 text-muted-foreground" />
+                  <Text class="text-sm text-foreground">{filter().label}</Text>
                 </Button>}
               </Each>
             </If>
           </Scroll>
         </View>
-        <View class="w-[300px] shrink-0 border-r border-border">
+        <View class="w-[300px] shrink-0 border-r border-border bg-muted/15">
           <View class="h-10 flex-row items-center gap-1 border-b border-border px-2"
             onContextMenu={(event) => context(state().showingTodos ? "tasks" : "notes", "", event)}>
             <Text class="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">{state().showingTodos ? "Todos" : "Notes"}</Text>
             <If when={state().showingTodos} else={
               <>
-                <NoteToolButton icon="pencil" label="Quick Capture" testID="panda-capture" onPress={openCapture} />
+                <NoteToolButton icon="zap" label="Quick Capture" testID="panda-capture" onPress={openCapture} />
                 <NoteToolButton icon="plus" label="New note" testID="panda-new-note" onPress={() => { if (!state().trash) Panda.createMemo(); }} />
               </>
             }>
-              <NoteToolButton icon="plus" label="New Todo" testID="panda-new-todo-button" onPress={() => Panda.composeTodo()} />
+              <NoteToolButton icon="plus" label="New Todo" testID="panda-new-todo-button" onPress={() => todoInput?.focus()} />
             </If>
           </View>
           <If when={state().showingTodos}>
@@ -280,7 +353,7 @@ export function PandaDesktop() {
                 class="h-8 rounded border border-input px-2 text-xs text-foreground" />
               <If when={state().todoFilter !== "trash" && state().connected}>
                 <View class="flex-row gap-1">
-                  <Input ref={(input) => { todoInput = input; focusTodoComposer(); }} value={draft()}
+                  <Input ref={(input) => { todoInput = input; }} value={draft()}
                     onChange={({ value }) => draft.set(value)} onSubmit={addTodo} placeholder="Add a task"
                     accessibilityLabel="New Todo" testID="panda-new-todo" class="h-8 flex-1 rounded border border-input px-2 text-xs text-foreground" />
                   <Button onPress={addTodo} class="h-8 justify-center rounded bg-secondary px-2"><Text class="text-xs text-foreground">Add</Text></Button>
@@ -293,7 +366,7 @@ export function PandaDesktop() {
               <Each of={state().memos} key={(memo: PandaViewState["memos"][number]) => memo.id}>
                 {(memo) => <View onContextMenu={(event) => context("note", memo().id, event)} class="border-b border-border p-1">
                   <Button accessibilityLabel={memo().title} selected={state().activeMemoId === memo().id}
-                    onPress={() => openNote(memo().id)} class="w-full gap-1 rounded-(--radius) px-2 py-2 text-left hover:bg-muted selected:bg-accent">
+                    onPress={() => openNote(memo().id)} class="w-full gap-1 rounded-(--radius) px-2 py-2 text-left hover:bg-primary/12 selected:bg-primary/20">
                     <Text class="truncate text-sm font-medium text-foreground">{memo().title}</Text>
                     <Text class="truncate text-xs text-muted-foreground">{memo().excerpt}</Text>
                   </Button>
@@ -308,7 +381,7 @@ export function PandaDesktop() {
             </If>
           </Scroll>
         </View>
-        <View class="min-w-0 flex-1">
+        <View class="min-w-0 flex-1 bg-background">
           <If when={state().showingTodos} else={
             <If when={state().hasActiveMemo} else={
               <View class="flex-1 items-center justify-center gap-3">
@@ -316,32 +389,47 @@ export function PandaDesktop() {
                 <If when={!state().connected}><Button onPress={openInstanceSettings} class="rounded bg-accent px-3 py-2"><Text class="text-sm text-foreground">Instance settings</Text></Button></If>
               </View>
             }>
-              <View class="h-11 shrink-0 flex-row items-center gap-1 border-b border-border px-4">
+              <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-border px-4">
                 <Input value={state().activeTitle} onChange={({ value }) => Panda.editTitle(value)} readOnly={state().trash}
                   placeholder="Untitled" accessibilityLabel="Note title" testID="panda-note-title"
                   class="h-8 min-w-0 flex-1 rounded px-1 text-base font-semibold text-foreground" />
                 <NoteToolButton icon={preview() ? "pencil" : "eye"} label={preview() ? "Edit" : "Preview"}
-                  testID="panda-preview-toggle" active={preview()} onPress={togglePreview} />
+                  testID="panda-preview-toggle" active={preview()} tooltipPlacement="bottom" onPress={togglePreview} />
                 <If when={!!mainWindow && !state().trash}>
-                  <NoteToolButton icon="arrowRight" label="Open in floating window" testID="panda-note-pop-out" onPress={() => popOut()} />
+                  <NoteToolButton icon="pictureInPicture" label="Open in floating window" shortcut={POP_OUT_SHORTCUT}
+                    testID="panda-note-pop-out" tooltipPlacement="bottom" onPress={() => popOut()} />
                 </If>
-                <NoteActions memoId={state().activeMemoId} />
+                <NoteActions memoId={state().activeMemoId} tooltipPlacement="bottom" />
               </View>
               <If when={editTags()}>
-                <View class="flex-row items-center gap-2 border-b border-border px-4 py-1">
-                  <Input value={tags()} onChange={({ value }) => tags.set(value)} accessibilityLabel="Note tags"
-                    class="h-7 min-w-0 flex-1 rounded border border-input px-2 text-xs" />
-                  <Button onPress={() => { Panda.updateTags(tags()); editTags.set(false); Shell.focusKeys(); }} class="px-2 py-1">
+                <View class="flex-row items-center gap-2 border-b border-border px-4 py-1" testID="panda-note-tags-editor">
+                  <Input value={tags()} onChange={({ value }) => tags.set(value)} accessibilityLabel="Note tags" autoFocus
+                    onSubmit={saveTags} testID="panda-note-tags"
+                    class="h-7 min-w-0 flex-1 rounded border border-input px-2 text-xs text-foreground" />
+                  <Button onPress={saveTags} testID="panda-note-tags-save"
+                    class="h-7 items-center justify-center rounded-(--radius) px-2 hover:bg-primary/12">
                     <Text class="text-xs text-foreground">Save tags</Text>
+                  </Button>
+                  <Button onPress={closeTags} accessibilityLabel="Close the tags editor" testID="panda-note-tags-close"
+                    class="size-7 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/12">
+                    <Icon name="x" size={14} class="text-muted-foreground" />
                   </Button>
                 </View>
               </If>
               <View class="min-h-0 flex-1 items-center px-4 py-2">
                 <View class="min-h-0 w-full max-w-[800px] flex-1">
-                  <If when={state().editorDocId > 0 && !state().trash}>
-                    <TextArea doc={state().editorDocId} shown={!preview() && !popout()} />
+                  <If when={!!popout()}>
+                    <View class="h-full items-center justify-center gap-3" testID="panda-note-popped-hint">
+                      <Text class="text-sm text-muted-foreground">This note is open in a floating window.</Text>
+                      <Button onPress={() => popout()?.focus()} class="rounded-(--radius) bg-accent px-3 py-2">
+                        <Text class="text-sm text-foreground">Back to floating window · {keymap.label(POP_OUT_SHORTCUT)}</Text>
+                      </Button>
+                    </View>
                   </If>
-                  <If when={preview() || state().trash}>
+                  <If when={state().editorDocId > 0 && !state().trash && !preview() && !popout()}>
+                    <TextArea doc={state().editorDocId} />
+                  </If>
+                  <If when={(preview() || state().trash) && !popout()}>
                     <NotePreview state={state} testID="panda-note-preview" />
                   </If>
                 </View>
@@ -354,8 +442,11 @@ export function PandaDesktop() {
       </View>
       <CommandLine testID="panda-status-bar" showMode={(state().showingTodos || state().hasActiveMemo) && !preview() && !popout()}
         workspaceStatus={workspaceStatus()} capturesWaiting={state().capturesWaiting}
-        saveStatus={state().hasActiveMemo && !state().showingTodos && !popout() ? state().saveStatus : ""}
+        saveStatus={saveStatus()}
         saveConflict={state().conflict} />
+      <Overlays />
+      <PromptOverlay state={state} />
+      <TodoSearchPopup state={state} />
     </View>
   );
 }

@@ -62,16 +62,16 @@ static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
 /// Makes the next `Workspace` open `p`. A test holds a lock of its own around this and the
 /// engine's start, so that each engine takes its own launch (`launch_taken`).
 pub fn launch_next(p: Pending) {
-    *PENDING.lock().unwrap() = Some(p);
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
 }
 
 /// True once a `Workspace` took the launch that `launch_next` set.
 pub fn launch_taken() -> bool {
-    PENDING.lock().unwrap().is_none()
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).is_none()
 }
 
 pub(crate) fn take_launch() -> Option<Pending> {
-    PENDING.lock().unwrap().take()
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// The window's size in points when no size is kept.

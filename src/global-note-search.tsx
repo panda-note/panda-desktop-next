@@ -1,9 +1,10 @@
 import { effect, keymap, Overlay, Scroll, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Panda, Shell, type PandaViewState } from "nsvim-native";
+import { Icon, Panda, Shell, type PandaViewState } from "nsvim-native";
 import { searchNavigation, SearchResult } from "./search-navigation";
 
 type Hit = PandaViewState["globalSearch"]["results"][number];
+type TodoHit = PandaViewState["globalSearch"]["todos"][number];
 type SearchSurface = "header" | "popup";
 
 function notebookPath(notebooks: PandaViewState["notebooks"], id: string) {
@@ -27,6 +28,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
   let popupInput: InputRef | undefined;
   const search = () => props.state().globalSearch;
   const results = () => search().query === query().trim() ? search().results : [];
+  const todos = () => search().query === query().trim() ? search().todos : [];
   const searching = () => search().query !== query().trim() || search().loading;
 
   function dismiss(restoreFocus = false) {
@@ -42,6 +44,12 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
   function select(hit: Hit) {
     dismiss();
     props.onSelect(hit);
+  }
+
+  function selectTodo(hit: TodoHit) {
+    dismiss();
+    Panda.openTodo(hit.id);
+    Shell.focusKeys();
   }
 
   const navigation = searchNavigation(results, (id) => {
@@ -94,7 +102,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
   function Results() {
     return (
       <>
-        <Scroll class="max-h-96 p-1">
+        <Scroll class="max-h-96 shrink-0 p-1">
           <Each of={results()} key={(hit: Hit) => hit.id}>
             {(hit) => (
               <SearchResult highlighted={navigation.selectedId() === hit().id}>
@@ -102,7 +110,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
                   onPress={() => select(hit())}
                   selected={navigation.selectedId() === hit().id}
                   accessibilityLabel={hit().title}
-                  class="mb-0.5 w-full gap-0.5 rounded-(--radius) px-2 py-2 text-left hover:bg-muted selected:bg-accent"
+                  class="mb-0.5 w-full gap-0.5 rounded-(--radius) px-2 py-2 text-left hover:bg-primary/12 selected:bg-primary/20"
                 >
                   <Text class="truncate text-sm font-medium text-popover-foreground">{hit().title}</Text>
                   <If when={!!hit().excerpt}>
@@ -115,14 +123,37 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
               </SearchResult>
             )}
           </Each>
-          <If when={!results().length}>
+          <If when={todos().length > 0}>
+            <View class="mt-1 border-t border-border pt-1">
+              <Text class="px-2 pb-1 text-xs text-muted-foreground">Todos</Text>
+              <Each of={todos()} key={(todo: TodoHit) => todo.id}>
+                {(todo) => (
+                  <Button
+                    onPress={() => selectTodo(todo())}
+                    accessibilityLabel={todo().title}
+                    class="mb-0.5 w-full flex-row items-center gap-2 rounded-(--radius) px-2 py-1.5 text-left hover:bg-primary/12"
+                  >
+                    <Icon name={todo().completed ? "circleCheck" : "circle"} size={14}
+                      class={todo().completed ? "shrink-0 text-muted-foreground" : "shrink-0 text-foreground"} />
+                    <View class="min-w-0 flex-1">
+                      <Text class={`truncate text-sm ${todo().completed ? "text-muted-foreground line-through" : "text-popover-foreground"}`}>{todo().title}</Text>
+                      <If when={!!todo().dueDate}>
+                        <Text class="truncate text-[11px] text-muted-foreground">{todo().dueDate}</Text>
+                      </If>
+                    </View>
+                  </Button>
+                )}
+              </Each>
+            </View>
+          </If>
+          <If when={!results().length && !todos().length}>
             <Text class="px-3 py-3 text-sm text-muted-foreground">
-              {searching() ? "Searching…" : search().localOnly ? "No matches on this device" : "No matching notes"}
+              {searching() ? "Searching…" : search().localOnly ? "No matches on this device" : "No matching notes or todos"}
             </Text>
           </If>
         </Scroll>
-        <If when={results().length > 0 && search().localOnly && !searching()}>
-          <Text class="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">Showing notes saved on this device</Text>
+        <If when={(results().length > 0 || todos().length > 0) && search().localOnly && !searching()}>
+          <Text class="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">Showing results saved on this device</Text>
         </If>
       </>
     );
@@ -139,7 +170,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
         placeholder="Search all notes"
         accessibilityLabel="Search all notes"
         testID="panda-search"
-        class="h-7 rounded-(--radius) border border-input bg-background px-2 text-xs text-foreground"
+        class="h-7 rounded-[6px] border border-input bg-background px-2 text-xs text-foreground"
       />
       <If when={surface() === "header" && !!query().trim() && anchor()}>
         <Overlay
@@ -157,9 +188,10 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
         </Overlay>
       </If>
       <If when={surface() === "popup"}>
-        <Overlay class="inset-0 items-center bg-background/50" onCancel={() => dismiss(true)} testID="panda-search-popup">
+        <Overlay class="inset-0 flex-col items-center bg-background/50" onCancel={() => dismiss(true)} testID="panda-search-popup">
           <View class="absolute inset-0" onPress={() => dismiss(true)} />
-          <View class="mt-16 w-[440px] max-w-[92%] overflow-hidden rounded-(--radius) border border-border bg-popover shadow-lg">
+          <View class="h-[25%] shrink-0" />
+          <View class="w-[440px] max-w-[92%] shrink-0 overflow-hidden rounded-(--radius) border border-border bg-popover shadow-lg">
             <Input
               ref={(node) => { popupInput = node; }}
               value={query()}
@@ -170,7 +202,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
               placeholder="Search all notes"
               accessibilityLabel="Search all notes in popup"
               testID="panda-search-popup-input"
-              class="h-9 border-b border-border bg-background px-3 text-sm text-foreground"
+              class="h-9 shrink-0 border-b border-border bg-background px-3 text-sm text-foreground"
             />
             <If when={!!query().trim()}>
               <Results />

@@ -24,6 +24,7 @@ fn wait_text(app: &mut Headless, sel: &str, want: &str) -> Result<(), String> {
     app.wait_until(&format!("`{sel}` reads `{want}`"), WAIT, |s| name(s, sel).as_deref() == Some(want))
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_counts_diagnostics_and_outside_changes() -> Result<(), String> {
     let dir = scratch();
@@ -70,6 +71,7 @@ fn width(app: &Headless, sel: &str) -> f64 {
     app.screen().layout(sel).unwrap().unwrap().bounds.size.width.0 as f64
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_position_is_quiet_text_like_the_other_parts() -> Result<(), String> {
     let dir = scratch();
@@ -88,6 +90,7 @@ fn the_position_is_quiet_text_like_the_other_parts() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_position_keeps_its_width_when_the_column_gets_a_digit() -> Result<(), String> {
     let dir = scratch();
@@ -105,6 +108,7 @@ fn the_position_keeps_its_width_when_the_column_gets_a_digit() -> Result<(), Str
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_text_follows_the_configured_size() -> Result<(), String> {
     let dir = scratch();
@@ -135,6 +139,7 @@ fn the_keys_button_gives_the_keys_back() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_search_shows_its_prompt_and_its_text() -> Result<(), String> {
     let dir = scratch();
@@ -150,6 +155,7 @@ fn a_search_shows_its_prompt_and_its_text() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_names_languages_and_line_endings_as_people_write_them() -> Result<(), String> {
     assert_eq!(language_name("cpp"), "C++");
@@ -163,6 +169,7 @@ fn the_status_line_names_languages_and_line_endings_as_people_write_them() -> Re
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_status_line_names_toml_and_lock_files() -> Result<(), String> {
     assert_eq!(language_name("toml"), "TOML");

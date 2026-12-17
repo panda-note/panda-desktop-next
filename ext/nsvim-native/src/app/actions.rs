@@ -20,8 +20,17 @@ impl App {
         // `:wqa` and `:xa`: quit once the writes are done, not before.
         let quit_after_all =
             actions.iter().any(|a| matches!(a, Action::SaveAll)) && actions.iter().any(|a| matches!(a, Action::QuitAll { force: false }));
+        // A second window's `:wq` closes that window, not the app. A capture is a scratch
+        // buffer: writing it means submitting the capture in the window, not saving a file.
+        let capture = self.panda.capture_doc.is_some_and(|id| self.ed.docs.get(self.ed.active).is_some_and(|doc| doc.id == id));
+        let capture_quit = if actions.iter().any(|a| matches!(a, Action::Save(_) | Action::SaveAll)) {
+            "capture-submit"
+        } else {
+            "capture-close"
+        };
         for a in actions {
             match a {
+                Action::Save(_) | Action::SaveAll if capture => {}
                 Action::Save(_) if self.is_todo_doc(self.ed.active) => {
                     self.panda_save_selected_todo();
                     if close_after_save {
@@ -30,9 +39,14 @@ impl App {
                 }
                 Action::Save(_) if self.is_panda_doc(self.ed.active) => {
                     self.panda_sync_from_editor();
+                    // Format only on a save the user asked for; autosave keeps their text as
+                    // typed. The formatted text is drafted on this device even when offline.
+                    if self.panda_format_draft() {
+                        self.panda_edit();
+                    }
                     self.panda_autosave();
                     if close_after_save {
-                        self.close_requested(tx);
+                        self.close_popup_or_app(tx);
                     }
                 }
                 // The classic keymap is for users who do not know Vim: a file with no name asks
@@ -40,14 +54,17 @@ impl App {
                 Action::Save(None) if self.ed.keymap == Keymap::Classic && !close_after_save => self.save_or_ask(tx),
                 Action::Save(path) => self.save_active(path, if close_after_save { AfterSave::Close } else { AfterSave::Nothing }),
                 Action::NewBuffer => self.new_buffer(),
+                Action::Quit { .. } if capture => self.panda_queue_ui(capture_quit),
                 Action::Quit { .. } if close_after_save => {}
                 Action::Quit { .. } | Action::CloseBuffer if self.is_todo_doc(self.ed.active) => self.panda_clear_todo_selection(),
-                Action::Quit { .. } if self.is_panda_doc(self.ed.active) => self.close_requested(tx),
+                Action::Quit { .. } if self.is_panda_doc(self.ed.active) || self.floating_editor_active => self.close_popup_or_app(tx),
+                Action::QuitAll { .. } if capture => self.panda_queue_ui(capture_quit),
+                Action::QuitAll { .. } if self.floating_editor_active => self.panda_queue_ui("close-popup"),
                 Action::SaveAll if quit_after_all => self.save_all_and_quit(tx),
                 Action::QuitAll { force: false } if quit_after_all => {}
                 // The classic keymap is for users who do not know Vim: ask in a dialog, not
                 // with E37 and `!`.
-                Action::QuitAll { force: false } if self.ed.keymap == Keymap::Classic => self.close_requested(tx),
+                Action::QuitAll { force: false } if self.ed.keymap == Keymap::Classic => self.close_popup_or_app(tx),
                 Action::CloseBuffer if self.ed.keymap == Keymap::Classic => self.close_tab(self.ed.active, tx),
                 Action::SaveAll => {
                     self.save_all(false);
@@ -193,6 +210,16 @@ impl App {
             if *n == 0 {
                 self.quit(tx);
             }
+        }
+    }
+
+    /// `:q` in a popped-out note docks it back into the main window; in the main window it
+    /// still closes the app. The window asks TSX to close itself so its own cleanup runs.
+    fn close_popup_or_app(&mut self, tx: &mut Tx) {
+        if self.floating_editor_active {
+            self.panda_queue_ui("close-popup");
+        } else {
+            self.close_requested(tx);
         }
     }
 

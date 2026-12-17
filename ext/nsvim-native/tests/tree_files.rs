@@ -25,6 +25,7 @@ fn backspace(f: &mut common::Flow, n: usize) {
     }
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_and_shift_a_make_a_file_and_an_empty_folder() {
     let (dir, mut f) = project(None);
@@ -51,6 +52,7 @@ fn a_and_shift_a_make_a_file_and_an_empty_folder() {
     assert_eq!(f.read(|a| a.tree.sel.clone()), Some("notes/empty".to_string()), "the tree's row goes to the new folder");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn r_renames_the_row_and_the_open_buffer_follows() {
     let (dir, mut f) = project(None);
@@ -72,6 +74,7 @@ fn r_renames_the_row_and_the_open_buffer_follows() {
     assert!(!dir.path().join("a.txt").exists(), "the save does not make the old file again");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn x_then_p_moves_a_file_into_a_folder() {
     let (dir, mut f) = project(None);
@@ -86,6 +89,7 @@ fn x_then_p_moves_a_file_into_a_folder() {
     assert_eq!(f.read(|a| a.tree.sel.clone()), Some("src/a.txt".to_string()));
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn move_onto_a_folder_puts_the_row_inside_it() {
     let (dir, mut f) = project(None);
@@ -96,6 +100,7 @@ fn move_onto_a_folder_puts_the_row_inside_it() {
     assert!(moved.is_file());
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn d_asks_and_only_y_deletes() {
     let (dir, mut f) = project(None);
@@ -116,6 +121,7 @@ fn d_asks_and_only_y_deletes() {
     assert!(!dir.path().join("a.txt").exists());
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn delete_keeps_a_file_with_unsaved_changes_without_a_bang() {
     let dir = common::scratch();
@@ -129,6 +135,7 @@ fn delete_keeps_a_file_with_unsaved_changes_without_a_bang() {
     assert!(!a.exists());
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn file_keys_work_in_the_classic_keymap() {
     let (dir, mut f) = project(Some(&common::keymap_config("classic")));
@@ -145,6 +152,7 @@ fn file_keys_work_in_the_classic_keymap() {
     assert!(!dir.path().join("c.txt").exists());
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn new_file_never_writes_over_a_file() {
     let (dir, mut f) = project(None);

@@ -41,13 +41,15 @@ pub fn classic_window_key(k: &KeyInput) -> Option<Action> {
 impl App {
     pub(crate) fn editor_window_focus(&mut self, floating: bool, focused: bool) {
         let switched = floating && self.floating_editor_active != focused;
-        if (switched || (!focused && self.floating_editor_active == floating))
-            && matches!(self.overlay, Overlay::Leader(_))
-        {
+        if (switched || (!focused && self.floating_editor_active == floating)) && matches!(self.overlay, Overlay::Leader(_)) {
             self.overlay = Overlay::None;
         }
         if floating {
             self.floating_editor_active = focused;
+        } else if focused {
+            // The main window came forward: its `:wq` must quit the app, not dock a popup that
+            // is still open in the background.
+            self.floating_editor_active = false;
         }
     }
 
@@ -236,11 +238,16 @@ impl App {
         self.run_actions(actions, tx);
     }
 
-    /// A key of the leader menu: a group opens, any other key runs its command. `SPC e` shows
-    /// and focuses the tree, and from the tree hides it. The leader menu and the palette run
-    /// the same commands, see `palette`.
+    /// A key of the leader menu: a group opens, any other key runs its note command. The command
+    /// palette remains available from the leader's `p` key.
     fn leader_key(&mut self, group: Option<char>, k: KeyInput, tx: &mut Tx) {
         self.overlay = Overlay::None;
+        // `SPC Tab` toggles the two note workspaces. Tab is not a menu key, so it never
+        // conflicts with a command in a leader group.
+        if group.is_none() && k.code == KeyCode::Tab && !k.shift {
+            self.panda_queue_ui("toggle-todos");
+            return;
+        }
         let KeyCode::Char(c) = k.code else { return };
         if group.is_none() {
             if c == super::palette::PALETTE_KEY {
@@ -248,15 +255,6 @@ impl App {
             }
             if super::palette::GROUPS.iter().any(|g| g.0 == c) {
                 self.overlay = Overlay::Leader(Some(c));
-                return;
-            }
-            if c == 'e' {
-                if self.tree.show && self.tree.focus {
-                    self.tree.show = false;
-                    self.tree.focus = false;
-                } else {
-                    self.focus_tree();
-                }
                 return;
             }
         }

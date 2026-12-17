@@ -139,6 +139,8 @@ impl Snapshot {
     }
 
     pub(super) fn memos_for_search(&self) -> &[MemoRecord] { &self.memos }
+
+    pub(super) fn todos_for_search(&self) -> &[TodoRecord] { &self.todos }
 }
 
 pub(super) async fn sync(api: &PandaApi, resume: bool, active_id: Option<&str>, dirty: bool) -> Result<(Snapshot, WorkspaceSync), String> {
@@ -151,7 +153,7 @@ pub(super) async fn sync(api: &PandaApi, resume: bool, active_id: Option<&str>, 
     });
     let sync = api.refresh_workspace(snapshot.checkpoint.clone(), active_id, dirty).await.map_err(|error| error.message)?;
     {
-        let _guard = WRITE.lock().expect("Panda cache lock");
+        let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let current = Snapshot::load(url);
         if let Some(current) = current {
             if !previous.as_ref().is_some_and(|previous| current.same_sync_base(previous)) {
@@ -187,14 +189,14 @@ pub(super) fn remember_note(url: &str, id: &str) {
 
 pub(super) fn save_note(url: &str, note: &ActiveMemo) -> std::io::Result<()> {
     if url.is_empty() || !safe_id(&note.id) { return Err(std::io::Error::other("Invalid local note identifier")); }
-    let _guard = WRITE.lock().expect("Panda cache lock");
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if read_note(url, &note.id).is_some_and(|old| old.revision > note.revision) { return Ok(()); }
     write(&instance_dir(url).join("notes").join(format!("{}.json", note.id)), note)
 }
 
 pub(super) fn keep_synced_capture(url: &str, memo: MemoRecord, note: &ActiveMemo) -> std::io::Result<()> {
     save_note(url, note)?;
-    let _guard = WRITE.lock().expect("Panda cache lock");
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut snapshot = Snapshot::load(url).ok_or_else(|| std::io::Error::other("No local workspace"))?;
     if snapshot.memos.iter().any(|row| row.id == memo.id && row.revision >= memo.revision) { return Ok(()); }
     snapshot.memos.retain(|row| row.id != memo.id);
@@ -213,7 +215,7 @@ pub(super) fn update_note_summary(row: &mut MemoRecord, note: &ActiveMemo) -> bo
 }
 
 fn update_snapshot(url: &str, edit: impl FnOnce(&mut Snapshot)) -> std::io::Result<()> {
-    let _guard = WRITE.lock().expect("Panda cache lock");
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut snapshot) = Snapshot::load(url) {
         let before = snapshot.local_write;
         edit(&mut snapshot);

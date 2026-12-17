@@ -67,15 +67,10 @@ struct Bridge {
     wake: Option<Rc<dyn Fn()>>,
 }
 
+#[derive(Default)]
 struct RemoteBridge {
     commands: VecDeque<RemoteCommand>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-impl Default for RemoteBridge {
-    fn default() -> Self {
-        Self { commands: VecDeque::new(), wake: None }
-    }
 }
 
 thread_local! {
@@ -93,13 +88,13 @@ fn wake() {
         return;
     }
     // Worker threads have no TLS wake; use the shared one registered in `set_wake`.
-    if let Some(w) = remote().lock().expect("bridge remote").wake.clone() {
+    if let Some(w) = remote().lock().unwrap_or_else(|e| e.into_inner()).wake.clone() {
         w();
     }
 }
 
 fn wake_remote() {
-    if let Some(w) = remote().lock().expect("bridge remote").wake.clone() {
+    if let Some(w) = remote().lock().unwrap_or_else(|e| e.into_inner()).wake.clone() {
         w();
     }
 }
@@ -141,7 +136,7 @@ pub fn update(f: impl FnOnce(&mut App, &mut crate::app::fx::Tx) + 'static) {
 
 /// Queues a session command from a worker thread onto the engine.
 pub fn send_from_worker(command: impl FnOnce(Session) + Send + 'static) {
-    remote().lock().expect("bridge remote").commands.push_back(Box::new(command));
+    remote().lock().unwrap_or_else(|e| e.into_inner()).commands.push_back(Box::new(command));
     wake_remote();
 }
 
@@ -153,7 +148,7 @@ pub fn update_from_worker(f: impl FnOnce(&mut App, &mut crate::app::fx::Tx) + Se
 /// Sets what wakes the session's task. `Session::start` calls it on the engine thread.
 pub(crate) fn set_wake(w: impl Fn() + Send + Sync + 'static) {
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(w);
-    remote().lock().expect("bridge remote").wake = Some(Arc::clone(&wake));
+    remote().lock().unwrap_or_else(|e| e.into_inner()).wake = Some(Arc::clone(&wake));
     BRIDGE.with(|b| {
         b.borrow_mut().wake = Some(Rc::new(move || wake()));
     });
@@ -165,7 +160,7 @@ pub(crate) fn run_commands(s: Session) {
         c(s);
     }
     loop {
-        let next = remote().lock().expect("bridge remote").commands.pop_front();
+        let next = remote().lock().unwrap_or_else(|e| e.into_inner()).commands.pop_front();
         let Some(c) = next else { break };
         c(s);
     }

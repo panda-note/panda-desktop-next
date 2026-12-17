@@ -1,6 +1,6 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Panda, type PandaViewState, Shell } from "nsvim-native";
+import { Icon, Panda, type PandaViewState, Shell } from "nsvim-native";
 import { Check } from "../controls";
 
 type Instance = PandaViewState["serverProfiles"][number];
@@ -103,33 +103,51 @@ export function InstanceSettings() {
           {(row) => {
             const connected = () => row().url === active();
             return (
-              <View class="gap-2 border-b border-border px-3 py-2.5" classList={{ "bg-muted": connected() }}>
-                <View class="flex-row flex-wrap items-center gap-2">
-                  <View class="min-w-36 flex-1 gap-0.5">
+              <View class="gap-2 border-b border-border px-2" classList={{ "bg-muted": connected() }}>
+                <View class="flex-row items-center gap-1">
+                <Button
+                  class="min-w-0 min-h-12 flex-1 flex-row items-center gap-3 px-2 py-2 text-left"
+                  selected={connected()}
+                  disabled={busy() || connected()}
+                  accessibilityLabel={`${row().name}${connected() ? ", connected" : ", connect"}`}
+                  onPress={press(() => Panda.connect(row().url, ""))}
+                >
+                  <Icon name="server" size={16} class="shrink-0 text-muted-foreground" />
+                  <View class="min-w-0 flex-1 gap-0.5">
                     <Text class="truncate text-sm font-medium text-foreground">{row().name}</Text>
                     <Text class="truncate text-xs text-muted-foreground">{row().url}</Text>
                   </View>
-                  <If when={connected()} else={
-                    <Button class={secondary} disabled={busy()} onPress={press(() => Panda.connect(row().url, ""))}>
-                      <Text class="text-xs text-foreground">Connect</Text>
-                    </Button>
-                  }>
-                    <Text class="text-xs font-medium text-primary">Connected</Text>
-                    <Button class={secondary} disabled={busy()} onPress={press(() => Panda.disconnectInstance())}>
-                      <Text class="text-xs text-foreground">Disconnect</Text>
-                    </Button>
+                  <If when={connected()}>
+                    <Text class="shrink-0 text-xs font-medium text-primary">Connected</Text>
                   </If>
-                  <Button class={secondary} disabled={busy()} onPress={press(() => start(row()))}>
-                    <Text class="text-xs text-foreground">Edit</Text>
+                </Button>
+                <Button
+                  accessibilityLabel={`Edit ${row().name}`}
+                  testID={`instance-edit-${row().url}`}
+                  class="h-8 w-8 shrink-0 items-center justify-center rounded-(--radius) hover:bg-surface-raised"
+                  disabled={busy()}
+                  onPress={press(() => start(row()))}
+                >
+                  <Icon name="pencil" size={14} class="text-muted-foreground" />
+                </Button>
+                <If when={connected()} else={
+                  <Button
+                    accessibilityLabel={`Remove ${row().name}`}
+                    testID={`instance-remove-${row().url}`}
+                    class="h-8 w-8 shrink-0 items-center justify-center rounded-(--radius) hover:bg-surface-raised"
+                    disabled={busy()}
+                    onPress={press(() => removing.set(row().url))}
+                  >
+                    <Icon name="trash" size={14} class="text-muted-foreground" />
                   </Button>
-                  <If when={!connected()}>
-                    <Button class={secondary} disabled={busy()} onPress={press(() => removing.set(row().url))}>
-                      <Text class="text-xs text-destructive">Remove</Text>
-                    </Button>
-                  </If>
+                }>
+                  <Button class={secondary} disabled={busy()} onPress={press(() => Panda.disconnectInstance())}>
+                    <Text class="text-xs text-foreground">Disconnect</Text>
+                  </Button>
+                </If>
                 </View>
                 <If when={removing() === row().url}>
-                  <View class="flex-row flex-wrap items-center gap-2">
+                  <View class="flex-row flex-wrap items-center gap-2 px-1 pb-2">
                     <Text class="flex-1 text-xs text-muted-foreground">Remove this instance and its saved token from this device?</Text>
                     <Button class={secondary} onPress={press(() => removing.set(""))}>
                       <Text class="text-xs text-foreground">Cancel</Text>
@@ -188,11 +206,13 @@ export function GeneralSettings() {
   const journal = signal("Journal");
   const saved = signal("Journal");
   const confirmDelete = signal(true);
+  const autoFormat = signal(true);
 
   effect(() => Panda.onChange((next) => {
     if (next.journalFolder !== saved()) journal.set(next.journalFolder);
     saved.set(next.journalFolder);
     confirmDelete.set(next.confirmPermanentDelete);
+    autoFormat.set(next.autoFormat);
   }));
 
   const save = press(() => Panda.setJournalFolder(journal()));
@@ -210,9 +230,15 @@ export function GeneralSettings() {
         </View>
         <Text class="text-xs text-muted-foreground">Today’s journal opens or creates a YYYYMMDD note inside YYYY/MM.</Text>
       </View>
-      <View class="rounded-(--radius) border border-border bg-background p-4">
+      <View class="gap-3 rounded-(--radius) border border-border bg-background p-4">
         <Check label="Confirm permanent deletion" on={confirmDelete()} onPress={() => Panda.setConfirmPermanentDelete(!confirmDelete())}>
           <Text class="text-sm text-foreground">Confirm permanent deletion</Text>
+        </Check>
+        <Check label="Auto-format Markdown" on={autoFormat()} onPress={() => Panda.setAutoFormat(!autoFormat())}>
+          <View class="flex-col gap-0.5">
+            <Text class="text-sm text-foreground">Auto-format Markdown</Text>
+            <Text class="text-xs text-muted-foreground">Format notes with CommonMark when you save them (SPC w or SPC f): block spacing, list markers and a trailing newline, with prose wrapped at 100 columns. Typing never reformats.</Text>
+          </View>
         </Check>
       </View>
     </View>

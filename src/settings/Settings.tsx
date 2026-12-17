@@ -46,7 +46,9 @@ export function Settings() {
         <Nav state={state} instanceOn={instanceOn} />
         <If when={instanceOn()}>
           <Scroll class="flex-1 min-w-0">
-            <InstanceSettings />
+            <View class="px-6 pt-4.5 pb-6">
+              <InstanceSettings />
+            </View>
           </Scroll>
         </If>
         <If when={!instanceOn()}>

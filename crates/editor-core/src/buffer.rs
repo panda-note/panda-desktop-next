@@ -77,6 +77,9 @@ pub struct History {
 pub struct Buffer {
     text: Rope,
     pub path: Option<PathBuf>,
+    /// The name the highlighter reads this text as when it has no file of its own, such as a
+    /// note the app keeps in memory: `note-12.md` colours it as Markdown. It never saves.
+    syntax: Option<PathBuf>,
     pub line_ending: LineEnding,
     version: u64,
     saved_version: u64,
@@ -108,6 +111,7 @@ impl Buffer {
         Buffer {
             text: Rope::from_str(&text),
             path: None,
+            syntax: None,
             line_ending,
             version: 0,
             saved_version: 0,
@@ -131,6 +135,20 @@ impl Buffer {
         buf.path = Some(path.to_path_buf());
         buf.disk_mtime = fs::metadata(path).and_then(|m| m.modified()).ok();
         Ok(buf)
+    }
+
+    /// Colours this text as `name` says it is (`note-12.md` reads as Markdown) while the buffer
+    /// has no file of its own. What it would save to stays `path`: this name never touches the
+    /// disk.
+    pub fn with_syntax(mut self, name: impl Into<PathBuf>) -> Buffer {
+        self.syntax = Some(name.into());
+        self
+    }
+
+    /// The path the highlighter and the syntax tree read this buffer as: its file, or the name
+    /// the app gave it to colour it with. `None` when it has neither, and nothing colours it.
+    pub fn lang_path(&self) -> Option<&Path> {
+        self.path.as_deref().or(self.syntax.as_deref())
     }
 
     /// Replaces the text with what is on disk now, as a reload after an outside change. The

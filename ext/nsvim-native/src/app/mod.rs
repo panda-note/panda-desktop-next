@@ -30,6 +30,7 @@ pub mod palette;
 mod palette_tests;
 pub mod panda;
 mod panda_drafts;
+mod panda_format;
 mod panda_menu;
 pub mod panes;
 pub mod picker;

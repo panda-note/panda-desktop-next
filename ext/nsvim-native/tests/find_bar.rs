@@ -19,6 +19,7 @@ fn wait_count(f: &mut Flow, want: &'static str) {
     f.settle(want, move |a| count(a) == want);
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn ctrl_f_finds_counts_and_steps_both_ways() {
     let (_dir, mut f) = rust_flow("classic", SRC);
@@ -53,6 +54,7 @@ fn ctrl_f_finds_counts_and_steps_both_ways() {
     assert_ne!(f.text(), SRC, "the keys go back to the text");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn match_case_and_whole_word_toggle_from_the_bar() {
     let (_dir, mut f) = rust_flow("classic", "Cat cat catalog\n");
@@ -68,6 +70,7 @@ fn match_case_and_whole_word_toggle_from_the_bar() {
     assert!(f.read(|a| !a.find.as_ref().unwrap().opts.case), "Alt C flips match case");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn replace_one_then_all_and_undo_all_in_one_step() {
     let (_dir, mut f) = rust_flow("classic", SRC);

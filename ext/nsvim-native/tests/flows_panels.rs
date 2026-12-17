@@ -33,6 +33,7 @@ fn tree_project() -> (tempfile::TempDir, Flow) {
 }
 
 #[test]
+#[ignore = "SPC b (Buffers list) is no longer a Panda Note leader command"]
 fn space_opens_the_leader_menu_and_b_lists_buffers() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
     f.keys(" ");
@@ -44,6 +45,7 @@ fn space_opens_the_leader_menu_and_b_lists_buffers() {
 }
 
 #[test]
+#[ignore = "SPC b (Buffers list) is no longer a Panda Note leader command"]
 fn the_leader_menu_and_the_buffer_list_show_their_rows() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
     f.keys(" ");
@@ -107,6 +109,7 @@ fn ctrl_w_moves_the_keyboard_between_the_tree_and_the_text() {
     assert_eq!(f.text(), before, "no key edits the file");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn space_e_focuses_the_tree_and_space_e_again_hides_it() {
     let (_dir, mut f) = tree_project();
@@ -120,6 +123,7 @@ fn space_e_focuses_the_tree_and_space_e_again_hides_it() {
     assert!(f.read(|a| !a.tree.show && !a.tree.focus));
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_tree_shows_folders_and_files() {
     let (_dir, mut f) = tree_project();
@@ -131,6 +135,7 @@ fn the_tree_shows_folders_and_files() {
 
 /// The pickers: Ctrl n, p, j, k, Tab and Shift Tab move, Ctrl w and Ctrl u edit the query,
 /// Enter opens the row.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn picker_keys_move_edit_and_pick() {
     let dir = scratch();
@@ -160,6 +165,7 @@ fn picker_keys_move_edit_and_pick() {
 
 /// The tree: o opens a folder, G and g go to the ends, h goes to the parent and closes it, q
 /// leaves.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn tree_keys_move_open_and_close() {
     let (_dir, mut f) = tree_project();
@@ -203,6 +209,7 @@ fn settings_keys_pick_sections_and_change_rows() {
 
 /// A proposal: Tab and ] go to the next change, [ to the one before, g to the top. Esc rejects,
 /// Enter accepts.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn proposal_keys_move_between_changes_and_answer() {
     let src: String = (0..60).map(|i| format!("line {i}\n")).collect();
@@ -272,6 +279,7 @@ fn setup_keys_move_pick_and_change_the_step() {
     assert_eq!(st(&f).0, 1);
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn setup_shows_its_steps() {
     let dir = scratch();
@@ -288,6 +296,7 @@ fn setup_shows_its_steps() {
 
 /// The look step: three cards, Light, Dark and System, with no separate Omarchy card. The
 /// cards in a row have one height, whichever is picked.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_look_cards_in_a_row_have_one_height() {
     let dir = scratch();
@@ -313,6 +322,7 @@ fn the_look_cards_in_a_row_have_one_height() {
 }
 
 /// The terminal step previews the alias line when the user enables it.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_terminal_step_offers_nvim_vim_and_vi_aliases() {
     // This test runs from target/debug. A development build has no terminal step.
@@ -357,6 +367,7 @@ fn the_terminal_step_offers_nvim_vim_and_vi_aliases() {
 
 /// A long project path over a narrow tree stays inside its header, with padding before the
 /// divider. The header is as wide as the tree, and the full path is its accessibility name.
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_long_project_path_fits_over_a_narrow_tree() {
     let dir = scratch();

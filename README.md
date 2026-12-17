@@ -21,6 +21,9 @@ session. Paste it again after restarting the app.
 See [the implementation roadmap](docs/panda-next-roadmap.md) for remaining work toward feature
 parity with Panda Desktop.
 
+For Windows setup, development commands, code locations, and debugging notes, see
+[Panda Note development and debugging](docs/panda-development.md).
+
 ## Build from source
 
 Use the Rust toolchain in `rust-toolchain.toml` and install the

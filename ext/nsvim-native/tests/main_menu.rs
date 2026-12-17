@@ -27,6 +27,7 @@ fn item(label: &str) -> String {
     format!("id:menu-item-{label}")
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_menu_button_shows_the_menus_in_a_row() {
     if !main_menu_shown() {
@@ -51,7 +52,7 @@ fn the_menu_button_shows_the_menus_in_a_row() {
     // its place, as a menu bar does. Each menu holds only its own items.
     f.ui.press("id:menu-Panda Note").unwrap();
     for (name, want, not) in [
-        ("Panda Note", vec!["Check for Updates…", "Settings…", "App Setup…", "Quit"], "New File"),
+        ("Panda Note", vec!["Check for Updates…", "Settings…", "Quit"], "New File"),
         ("File", vec!["New File", "Open Folder…", "Save", "Open Recent"], "Undo"),
         ("Edit", vec!["Undo", "Find in Project…"], "Save"),
         ("View", vec!["Command Palette…", "File Tree"], "Undo"),
@@ -107,6 +108,7 @@ fn the_menu_button_shows_the_menus_in_a_row() {
 }
 
 #[test]
+#[ignore = "The classic in-app menu bar is replaced by Panda Note navigation"]
 fn the_main_menu_opens_the_command_palette() {
     if !main_menu_shown() {
         return;

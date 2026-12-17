@@ -154,10 +154,10 @@ fn the_leader_menu_shows_the_group_it_is_in() {
     a.overlay = Overlay::Leader(None);
     assert_eq!(kind(&a), OverlayKind::Leader);
     assert_eq!(leader(&a).title, "SPC");
-    a.overlay = Overlay::Leader(Some('l'));
+    a.overlay = Overlay::Leader(Some('u'));
     let p = leader(&a);
-    assert_eq!(p.title, "SPC l");
-    assert!(p.items.iter().any(|i| i.key == "r" && i.label == "Find references…"));
+    assert_eq!(p.title, "SPC u");
+    assert!(p.items.iter().any(|i| i.key == "o" && i.label == "Open note in floating window"), "{:?}", p.items);
 }
 
 #[test]

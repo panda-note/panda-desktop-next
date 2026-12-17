@@ -44,7 +44,9 @@ impl App {
             if self.is_vim() && self.ed.has_doc() && self.ed.mode != Mode::Normal {
                 editor::vim::handle_key(&mut self.ed, KeyInput::plain(KeyCode::Esc));
             }
-            let doc = Doc::new(Buffer::from_str(&self.panda.todo_draft.note));
+            // A task's note has no file either: name it so Markdown colours it, as notes do.
+            let syntax = format!("task-{}.md", self.panda.selected_todo.as_deref().unwrap_or("draft"));
+            let doc = Doc::new(Buffer::from_str(&self.panda.todo_draft.note).with_syntax(syntax));
             self.panda.todo_editor_doc_id = Some(doc.id);
             self.ed.docs.push(doc);
             self.ed.active = self.ed.docs.len() - 1;
@@ -115,7 +117,7 @@ impl App {
             let priority = draft.priority.parse::<i64>().unwrap_or(todo.priority).clamp(0, 3);
             let result = client()
                 .lock()
-                .expect("Panda API lock")
+                .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .filter(|_| CONNECT_GENERATION.load(Ordering::Relaxed) == generation)
                 .ok_or_else(|| PandaApiError { message: "Connect to Panda Server first".into(), revision_conflict: false })

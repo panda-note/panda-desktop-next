@@ -25,13 +25,13 @@ export function TaskRow(props: { todo: PandaTodo; selected: boolean; trash: bool
   return (
     <View
       class="mx-1 min-h-12 flex-row items-center rounded-(--radius)"
-      classList={{ "bg-accent": props.selected }}
+      classList={{ "bg-primary/20": props.selected }}
     >
       <Button
         onPress={press(toggle)}
         accessibilityLabel={props.trash ? "Restore task" : props.todo.completed ? "Reopen task" : "Complete task"}
         accessibilityState={{ checked: props.trash ? undefined : props.todo.completed }}
-        class="w-10 h-10 shrink-0 items-center justify-center rounded-(--radius) hover:bg-surface-raised"
+        class="w-10 h-10 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/12"
       >
         <If when={props.trash} else={
           <View class={`size-4 items-center justify-center rounded-(--radius) border ${props.todo.completed ? "border-primary bg-primary" : "border-muted-foreground"}`}>
@@ -47,7 +47,7 @@ export function TaskRow(props: { todo: PandaTodo; selected: boolean; trash: bool
         accessibilityLabel={props.todo.title}
         testID={`task-${props.todo.id}`}
         class="min-w-0 min-h-12 flex-1 justify-center gap-0.5 pr-2 py-1.5"
-        classList={{ "hover:bg-muted": !props.selected }}
+        classList={{ "hover:bg-primary/12": !props.selected }}
       >
         <Text class={`truncate text-sm ${props.todo.completed ? "text-muted-foreground line-through" : "text-foreground"}`}>{props.todo.title}</Text>
         <If when={props.todo.dueDate || props.todo.priority > 0}>
@@ -233,7 +233,7 @@ export function LinkedNotePicker(props: { state: () => PandaViewState; disabled:
               {(hit) => (
                 <SearchResult highlighted={navigation.selectedId() === hit().id}>
                   <Button onPress={() => pick(hit().id)} selected={navigation.selectedId() === hit().id}
-                    class="w-full rounded-(--radius) px-2 py-2 text-left hover:bg-muted selected:bg-accent">
+                    class="w-full rounded-(--radius) px-2 py-2 text-left hover:bg-primary/12 selected:bg-primary/20">
                     <Text class="truncate text-sm text-popover-foreground">{hit().title}</Text>
                   </Button>
                 </SearchResult>

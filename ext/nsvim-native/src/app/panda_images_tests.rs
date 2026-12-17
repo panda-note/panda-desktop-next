@@ -36,3 +36,4 @@ fn system_paste_reads_images_in_a_note_and_discards_a_result_after_switching_not
     then(&mut app, PastedContent::Text("old note text".into()), &mut Tx::new());
     assert!(app.ed.buf().text().is_empty());
 }
+

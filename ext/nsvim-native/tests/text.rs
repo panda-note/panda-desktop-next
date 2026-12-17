@@ -78,6 +78,7 @@ fn alt_click_adds_a_cursor_and_typing_edits_at_both() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn set_wrap_breaks_a_long_line_into_rows() -> Result<(), String> {
     let dir = scratch();
@@ -106,6 +107,7 @@ fn whitespace_shows_leading_spaces_and_tabs() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_ruler_shows_at_its_column() -> Result<(), String> {
     let dir = scratch();
@@ -151,6 +153,7 @@ fn a_double_click_selects_a_word_and_a_triple_click_the_line() -> Result<(), Str
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_click_moves_the_cursor_and_the_wheel_scrolls() -> Result<(), String> {
     let dir = scratch();
@@ -170,6 +173,7 @@ fn a_click_moves_the_cursor_and_the_wheel_scrolls() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_right_click_puts_the_cursor_there() -> Result<(), String> {
     let dir = scratch();
@@ -181,6 +185,7 @@ fn a_right_click_puts_the_cursor_there() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn the_completion_list_shows_and_tab_takes_an_item() -> Result<(), String> {
     let dir = scratch();
@@ -203,6 +208,7 @@ fn the_completion_list_shows_and_tab_takes_an_item() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_click_on_a_completion_item_takes_it() -> Result<(), String> {
     let dir = scratch();
@@ -221,6 +227,7 @@ fn a_click_on_a_completion_item_takes_it() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn hover_text_shows_until_the_next_key() -> Result<(), String> {
     let dir = scratch();
@@ -237,6 +244,7 @@ fn hover_text_shows_until_the_next_key() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn diagnostics_sign_the_gutter_and_show_their_message() -> Result<(), String> {
     let dir = scratch();
@@ -252,6 +260,7 @@ fn diagnostics_sign_the_gutter_and_show_their_message() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_proposal_shows_as_a_diff_until_y_accepts_it() -> Result<(), String> {
     let dir = scratch();
@@ -347,6 +356,7 @@ fn a_mouse_drag_shows_the_selection_before_the_release() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_format_reply_is_one_undo_step_and_keeps_the_cursor_line() -> Result<(), String> {
     let dir = scratch();

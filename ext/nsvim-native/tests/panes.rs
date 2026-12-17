@@ -30,6 +30,7 @@ fn file(app: &Headless) -> Option<String> {
     app.screen().accessibility(Some("id:file")).ok().flatten().map(|n| n.name)
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_tab_dropped_on_the_right_edge_splits_the_pane_and_a_click_moves_the_keys() -> Result<(), String> {
     let dir = scratch();
@@ -72,6 +73,7 @@ fn has_file(app: &mut Headless, name: &'static str) -> Result<(), String> {
     app.wait_until(name, WAIT, move |s| s.accessibility(Some("id:file")).ok().flatten().is_some_and(|n| n.name == name))
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn vsplit_and_split_move_the_tab_to_a_new_pane_and_ctrl_w_moves_the_keys() -> Result<(), String> {
     let dir = scratch();
@@ -129,6 +131,7 @@ fn vsplit_and_split_move_the_tab_to_a_new_pane_and_ctrl_w_moves_the_keys() -> Re
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn close_pane_joins_its_tabs_to_the_pane_next_to_it() -> Result<(), String> {
     let dir = scratch();

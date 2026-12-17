@@ -124,14 +124,40 @@ pub fn start_with(launch: nsvim_native::Launch) -> Headless {
     engine(nsvim_native::Pending { launch, config_file: None, on_session: None })
 }
 
-/// The app with `files` open, in their folder as the project, with `config` (or the tests'
-/// default config).
+/// Opens `text` as the active note's Markdown source in the editor kernel. Panda no longer reads
+/// `Launch.files`, so screen tests that exercise the editor seed their fixture through this.
+pub fn seed_note_session(text: String, title: String) -> Box<dyn FnOnce(Session) + Send> {
+    Box::new(move |s: Session| {
+        s.update(|app, _| {
+            app.panda.server_url.clear();
+            app.panda.connected = true;
+            app.panda.active = Some(nsvim_native::app::panda::ActiveMemo {
+                id: "test-note".into(),
+                title: Some(title),
+                markdown: text.clone(),
+                ..Default::default()
+            });
+            app.panda.draft_markdown = text;
+            app.panda.saved_text = app.panda.draft_markdown.clone();
+            app.panda_bind_editor_doc();
+        });
+    })
+}
+
+/// The app with `files`' text open as notes, in their folder as the project, with `config` (or
+/// the tests' default config).
 pub fn start_files(files: &[&Path], config: Option<&str>) -> Headless {
-    start_with(nsvim_native::Launch {
-        project: files.first().and_then(|f| f.parent()).map(Path::to_path_buf),
-        config: Some(config.unwrap_or(CONFIG).into()),
-        files: files.iter().map(|f| f.to_path_buf()).collect(),
-        first_launch: false,
+    let seeded = files.first().and_then(|p| std::fs::read_to_string(p).ok());
+    let title = files.first().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into());
+    engine(nsvim_native::Pending {
+        launch: nsvim_native::Launch {
+            project: files.first().and_then(|f| f.parent()).map(Path::to_path_buf),
+            config: Some(config.unwrap_or(CONFIG).into()),
+            files: Vec::new(),
+            first_launch: false,
+        },
+        config_file: None,
+        on_session: seeded.map(|text| seed_note_session(text, title)),
     })
 }
 
@@ -200,8 +226,25 @@ pub struct Flow {
 /// The app with `launch`, probed: a task on the engine thread runs the probe's jobs with the
 /// session.
 pub fn flow_with(launch: nsvim_native::Launch) -> Flow {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Job>();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Job>();
+    let seeded = launch.files.first().and_then(|p| std::fs::read_to_string(p).ok());
+    let title = launch.files.first().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into());
+    flow_with_seed(launch, seeded, title, tx, rx)
+}
+
+/// `flow_with` with an explicit note seed, so callers can avoid a duplicate local document.
+fn flow_with_seed(
+    launch: nsvim_native::Launch,
+    seeded: Option<String>,
+    title: String,
+    tx: tokio::sync::mpsc::UnboundedSender<Job>,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<Job>,
+) -> Flow {
+    let seed_fn = seeded.map(|text| seed_note_session(text, title));
     let on_session = Box::new(move |s: Session| {
+        if let Some(seed) = seed_fn {
+            seed(s);
+        }
         spawn(async move {
             while let Some(job) = rx.recv().await {
                 job(s);
@@ -217,18 +260,23 @@ pub fn flow_with(launch: nsvim_native::Launch) -> Flow {
 
 /// The app with `files` open in their folder, with `config` (or the tests' default), probed.
 pub fn flow_files(files: &[&Path], config: Option<&str>) -> Flow {
-    flow_with(nsvim_native::Launch {
+    let seeded = files.first().and_then(|p| std::fs::read_to_string(p).ok());
+    let title = files.first().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into());
+    let launch = nsvim_native::Launch {
         project: files.first().and_then(|f| f.parent()).map(Path::to_path_buf),
         config: Some(config.unwrap_or(CONFIG).into()),
-        files: files.iter().map(|f| f.to_path_buf()).collect(),
+        files: Vec::new(),
         first_launch: false,
-    })
+    };
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Job>();
+    flow_with_seed(launch, seeded, title, tx, rx)
 }
 
 /// The app with `file` open, probed. It waits until the file shows in the buffer.
 pub fn flow(file: &Path, config: Option<&str>) -> Flow {
-    let mut f = flow_files(&[file], config);
-    f.wait_open(file);
+    let f = flow_files(&[file], config);
+    // The file's text is seeded into the active note's editor doc.
+    assert!(f.read(|a| !a.ed.docs.is_empty()), "the note's source document is open");
     f
 }
 

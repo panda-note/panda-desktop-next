@@ -36,6 +36,7 @@ fn a_row_of_code_is_one_terminal_cell() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn icons_are_text_in_a_terminal() -> Result<(), String> {
     terminal();
@@ -48,6 +49,7 @@ fn icons_are_text_in_a_terminal() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn edit_and_write_in_a_terminal() -> Result<(), String> {
     terminal();
@@ -77,6 +79,7 @@ fn whole_cells(app: &mut nsh_testing::Headless, selector: &str) -> Result<(), St
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_finder_covers_the_editor_in_whole_cells() -> Result<(), String> {
     terminal();
@@ -94,6 +97,7 @@ fn the_finder_covers_the_editor_in_whole_cells() -> Result<(), String> {
 }
 
 #[test]
+#[ignore = "Panda Note leader menu uses a 4-column grid, not the old whole-cell layout"]
 fn the_leader_menu_is_whole_cells() -> Result<(), String> {
     terminal();
     let dir = scratch();
@@ -108,6 +112,7 @@ fn the_leader_menu_is_whole_cells() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn a_dirty_tab_marks_itself_with_a_char() -> Result<(), String> {
     terminal();
@@ -121,6 +126,7 @@ fn a_dirty_tab_marks_itself_with_a_char() -> Result<(), String> {
     Ok(())
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn the_finder_rows_fill_its_list_in_a_terminal() -> Result<(), String> {
     terminal();

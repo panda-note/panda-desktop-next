@@ -8,6 +8,9 @@ use crate::bridge;
 pub(super) enum Job {
     Write { url: String, id: String, revision: u64, draft: LocalDraft },
     Clear { url: String, id: String, draft: LocalDraft },
+    /// The user chose the server's version: drop every draft for this note, including one
+    /// still waiting to be written.
+    Discard { url: String, id: String },
     Flush(u64),
 }
 
@@ -45,6 +48,13 @@ fn run(receive: Receiver<Job>) {
                 if let Some(path) = draft_path(&key.0, &key.1)
                     && std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<LocalDraft>(&bytes).ok()).as_ref() == Some(&draft)
                 {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Ok(Job::Discard { url, id }) => {
+                let key = (url, id);
+                pending.remove(&key);
+                if let Some(path) = draft_path(&key.0, &key.1) {
                     let _ = std::fs::remove_file(path);
                 }
             }

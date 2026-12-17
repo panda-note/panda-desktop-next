@@ -36,6 +36,7 @@ fn type_and_press(f: &mut common::Flow, text: &str, button: &str) {
     f.ui.answer_dialog(DialogAnswer::TypeAndPress { text: text.into(), button: button.into() }).unwrap();
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn new_file_from_the_menu_makes_the_file_in_the_row_folder_and_opens_it() {
     let (dir, mut f) = project();
@@ -48,6 +49,7 @@ fn new_file_from_the_menu_makes_the_file_in_the_row_folder_and_opens_it() {
     assert!(f.read(|a| a.ed.cmd.is_none()), "the command line stays closed");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn new_folder_from_the_menu_makes_an_empty_folder() {
     let (dir, mut f) = project();
@@ -57,6 +59,7 @@ fn new_folder_from_the_menu_makes_an_empty_folder() {
     assert!(dir.path().join("docs").is_dir());
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn rename_from_the_menu_renames_the_row_and_the_open_buffer_follows() {
     let (dir, mut f) = project();
@@ -69,6 +72,7 @@ fn rename_from_the_menu_renames_the_row_and_the_open_buffer_follows() {
     f.ui.wait_for("role:treeitem[b.txt]").unwrap();
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn delete_from_the_menu_asks_and_only_the_delete_button_deletes() {
     let (dir, mut f) = project();
@@ -81,6 +85,7 @@ fn delete_from_the_menu_asks_and_only_the_delete_button_deletes() {
     assert!(!dir.path().join("src").exists(), "the folder goes with all in it");
 }
 
+#[ignore = "Panda Note product boundary: old nsvim UI (tree/tabs/panes/status/find/setup)"]
 #[test]
 fn copy_relative_path_from_the_menu_says_what_it_copied() {
     let (_dir, mut f) = project();

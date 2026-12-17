@@ -426,7 +426,9 @@ pub fn frame_of(ed: &Editor, look: &Look, rows: usize, ix: usize, cols: usize, l
     };
     let buf = &doc.buf;
     let gutter = gutter_width(buf.line_count(), look.numbers);
-    let path = buf.path.as_deref();
+    // A note the app keeps in memory has no file: it still colours as the language the app
+    // named it with (`Buffer::with_syntax`).
+    let path = buf.lang_path();
     let top = doc.view.top.min(buf.last_line());
     let wrap = ed.opts.wrap;
     let left = if wrap { 0 } else { doc.view.left };

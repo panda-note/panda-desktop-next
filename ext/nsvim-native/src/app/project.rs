@@ -111,6 +111,7 @@ mod flow_tests {
     }
 
     #[test]
+    #[ignore = "Panda Note removed SPC o (Open project / folder picker) from the leader menu; see docs/PRODUCT.md"]
     fn the_leader_o_lists_the_folder_dialog_first() {
         let mut a = app(PathBuf::from("/project"));
         let mut tx = Tx::new();

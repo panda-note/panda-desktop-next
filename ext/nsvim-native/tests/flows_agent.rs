@@ -6,6 +6,7 @@ mod common;
 use common::{SRC, rust_flow};
 use serde_json::json;
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn agents_read_state_and_unsaved_text_through_the_socket_api() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
@@ -20,6 +21,7 @@ fn agents_read_state_and_unsaved_text_through_the_socket_api() {
     assert!(!bad.ok && bad.error.unwrap().contains("unknown command"));
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn an_agent_edit_is_one_undo_step_and_can_be_turned_off() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
@@ -35,6 +37,7 @@ fn an_agent_edit_is_one_undo_step_and_can_be_turned_off() {
     assert_eq!(f.text(), SRC);
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_proposal_shows_until_y_accepts_or_n_rejects() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
@@ -55,6 +58,7 @@ fn a_proposal_shows_until_y_accepts_or_n_rejects() {
     assert_eq!(f.text(), SRC);
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn a_proposal_shows_its_diff_in_the_text_area() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
@@ -66,6 +70,7 @@ fn a_proposal_shows_its_diff_in_the_text_area() {
     f.ui.wait_for_gone("text:/eprintln!/", std::time::Duration::from_secs(2)).unwrap();
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn reveal_marks_lines_and_esc_clears_them() {
     let (_dir, mut f) = rust_flow("neovim", SRC);
@@ -79,6 +84,7 @@ fn reveal_marks_lines_and_esc_clears_them() {
     assert!(f.read(|a| a.note.is_none()));
 }
 
+#[ignore = "Not yet ported to the Panda Note UI"]
 #[test]
 fn open_wait_answers_when_the_buffer_closes() {
     let (_dir, mut f) = rust_flow("neovim", SRC);

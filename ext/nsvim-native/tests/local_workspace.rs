@@ -41,8 +41,16 @@ fn cold_start_reads_saved_notes_and_quick_capture_queues_offline() -> Result<(),
     ui.wait_for("text:/Body recovered locally/")?;
     ui.press_key("ctrl+shift+space")?;
     ui.wait_for("id:quick-capture-close")?;
-    ui.type_text("id:quick-capture-body", "Write offline")?;
-    ui.press("id:quick-capture-submit")?;
+    // Quick Capture draws the editor's text area, in Insert mode: the keys type into it, and
+    // another key takes the capture. There is no button.
+    ui.press_keys(&["w", "r", "i", "t", "e", "space", "o", "f", "f", "l", "i", "n", "e"])?;
+    // Escape is the editor's key in a capture: it goes to Normal mode, and the window stays, so
+    // the capture is not lost and the keys do not go back to the note behind it.
+    ui.press_key("escape")?;
+    ui.wait_for("id:quick-capture-close")?;
+    ui.wait_for("id:quick-capture-status >> text:NORMAL")?;
+    ui.press_key("i")?;
+    ui.press_key("ctrl+enter")?;
     ui.wait_until("capture is written to disk", Duration::from_secs(4), |_| {
         std::fs::read_dir(cache.join("captures")).is_ok_and(|mut entries| entries.next().is_some())
     })?;
@@ -51,7 +59,7 @@ fn cold_start_reads_saved_notes_and_quick_capture_queues_offline() -> Result<(),
     ui.wait_for("id:panda-status-bar >> text:1 capture waiting to sync")?;
     let saved = std::fs::read_dir(cache.join("captures")).unwrap().next().unwrap().unwrap();
     let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(saved.path()).unwrap()).unwrap();
-    assert_eq!(capture["markdown"], "Write offline");
+    assert_eq!(capture["markdown"], "write offline");
     assert!(!capture["id"].as_str().unwrap_or_default().is_empty());
     Ok(())
 }
