@@ -3982,7 +3982,7 @@ dependencies = [
 
 [[package]]
 name = "nsvim-native"
-version = "0.2.13"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

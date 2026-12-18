@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "nsvim-native",
-      "version": "0.2.13",
+      "version": "0.3.0",
       "path": "ext/nsvim-native",
       "module": "nsvim-native"
     }
