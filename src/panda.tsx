@@ -8,7 +8,6 @@ import { GlobalNoteSearch } from "./global-note-search";
 import { NoteActions, NoteToolButton } from "./note-actions";
 import { NotePreview } from "./note-preview";
 import { NoteWindowHeader, openNoteWindow, POP_OUT_SHORTCUT } from "./note-window";
-import { Overlays } from "./overlays/Overlays";
 import { PromptOverlay } from "./prompt";
 import { searchNavigation, SearchResult } from "./search-navigation";
 import { openInstanceSettings } from "./settings/instance-focus";
@@ -63,6 +62,24 @@ const TODO_FILTERS: { id: string; label: string; icon: IconName }[] = [
   { id: "completed", label: "Completed", icon: "circleCheck" },
   { id: "trash", label: "Trash", icon: "trash" },
 ];
+
+function collectionTitle(view: PandaViewState): string {
+  if (view.showingTodos) return TODO_FILTERS.find((item) => item.id === view.todoFilter)?.label ?? "Todos";
+  if (view.trash) return "Trash";
+  if (view.archivedOnly) return "Archive";
+  if (view.pinnedOnly) return "Pinned";
+  if (view.selectedTag) return `#${view.selectedTag}`;
+  return view.notebooks.find((item) => item.id === view.selectedNotebook)?.name ?? "All Notes";
+}
+
+function shortDate(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = `${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
+  return date.getFullYear() === new Date().getFullYear() ? day : `${date.getFullYear()}/${day}`;
+}
 
 function QuickCaptureWindow() {
   const win = currentWindow();
@@ -227,7 +244,7 @@ export function PandaDesktop() {
 
   const nav = (label: string, icon: IconName, id: string, selected: boolean, action: () => void) => (
     <Button selected={selected} onPress={action} onContextMenu={(event) => context("notes", id, event)}
-      testID={`panda-nav-${id}`} class="h-7 flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-primary/12 selected:bg-primary/20">
+      testID={`panda-nav-${id}`} class="h-7 flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-primary/10 selected:bg-primary/15">
       <Icon name={icon} size={14} class="shrink-0 text-muted-foreground" />
       <Text class="text-sm text-foreground">{label}</Text>
     </Button>
@@ -245,7 +262,7 @@ export function PandaDesktop() {
           </Button>
         </If>
         <Button selected={state().selectedNotebook === node().id} onPress={() => Panda.filterNotebook(node().id)}
-          class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius) px-1 hover:bg-primary/12 selected:bg-primary/20">
+          class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius) px-1 hover:bg-primary/10 selected:bg-primary/15">
           <Icon name="notebook" size={14} class="text-muted-foreground" />
           <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{node().name}</Text>
         </Button>
@@ -283,35 +300,35 @@ export function PandaDesktop() {
       <AppTitleBar showMenus={state().showMenus}
         search={<GlobalNoteSearch state={state} onSelect={(hit) => openNote(hit.id)} />} />
       <View class="min-h-0 flex-1 flex-row">
-        <View class="w-[210px] shrink-0 border-r border-border bg-muted/50">
-          <View class="h-10 flex-row items-center gap-1 border-b border-border p-1">
-            <Button selected={!state().showingTodos} onPress={() => Panda.showTodos(false)} class="h-8 flex-1 flex-row items-center justify-center gap-1.5 rounded selected:bg-primary/20 hover:bg-primary/12">
-              <Icon name="notebook" size={14} class="text-muted-foreground" />
-              <Text class="text-sm text-foreground">Notes</Text>
+        <View class="w-[210px] shrink-0 border-r border-border bg-muted">
+          <View class="h-11 flex-row items-center gap-1 border-b border-border px-2">
+            <Button selected={!state().showingTodos} onPress={() => Panda.showTodos(false)} class="h-7 flex-1 flex-row items-center justify-center gap-1.5 rounded-[6px] selected:bg-background hover:bg-primary/10">
+              <Icon name="notebook" size={15} class={!state().showingTodos ? "text-primary" : "text-muted-foreground"} />
+              <Text class={!state().showingTodos ? "text-sm font-semibold text-primary" : "text-sm text-muted-foreground"}>Notes</Text>
             </Button>
-            <Button selected={state().showingTodos} onPress={() => Panda.showTodos(true)} class="h-8 flex-1 flex-row items-center justify-center gap-1.5 rounded selected:bg-primary/20 hover:bg-primary/12">
-              <Icon name="listTodo" size={14} class="text-muted-foreground" />
-              <Text class="text-sm text-foreground">Todos</Text>
+            <Button selected={state().showingTodos} onPress={() => Panda.showTodos(true)} class="h-7 flex-1 flex-row items-center justify-center gap-1.5 rounded-[6px] selected:bg-background hover:bg-primary/10">
+              <Icon name="listTodo" size={15} class={state().showingTodos ? "text-primary" : "text-muted-foreground"} />
+              <Text class={state().showingTodos ? "text-sm font-semibold text-primary" : "text-sm text-muted-foreground"}>Todos</Text>
             </Button>
           </View>
-          <Scroll class="min-h-0 flex-1 p-1">
+          <Scroll class="min-h-0 flex-1 p-2">
             <If when={state().showingTodos} else={
               <>
                 {nav("All Notes", "notebook", "all", !state().selectedNotebook && !state().selectedTag && !state().pinnedOnly && !state().archivedOnly && !state().trash, () => Panda.filterNotebook(""))}
                 {nav("Pinned", "pin", "pinned", state().pinnedOnly, () => Panda.showPinned(true))}
-                <View class="mt-2 h-7 flex-row items-center justify-between px-2">
-                  <Text class="text-xs text-muted-foreground">Notebooks</Text>
+                <View class="mt-3 h-7 flex-row items-center justify-between px-2">
+                  <Text class="text-xs font-semibold text-muted-foreground">Notebooks</Text>
                   <NoteToolButton icon="plus" label="New notebook" testID="panda-new-notebook" onPress={() => Panda.promptNotebook()} />
                 </View>
                 <Each of={notebookTree(state().notebooks)} key={(row: NotebookNode) => row.id}>{(row) => renderNotebook(row, 0)}</Each>
                 <If when={!!state().tags.length}>
-                  <Text class="px-2 pb-1 pt-3 text-xs text-muted-foreground">Tags</Text>
+                  <Text class="px-2 pb-1 pt-3 text-xs font-semibold text-muted-foreground">Tags</Text>
                   <View class="flex-row flex-wrap gap-1 px-2">
                     <Each of={state().tags} key="index">{(tag) =>
                       <Button selected={state().selectedTag === tag()} onPress={() => Panda.filterTag(tag())}
                         onContextMenu={(event) => context("notes", `tag:${tag()}`, event)}
                         testID={`panda-nav-tag:${tag()}`}
-                        class="h-6 max-w-[190px] flex-row items-center gap-1 rounded-(--radius) border border-border px-1.5 hover:bg-primary/12 selected:bg-primary/20">
+                        class="h-6 max-w-[178px] flex-row items-center gap-1 rounded-[6px] bg-background px-1.5 hover:bg-primary/10 selected:bg-primary/15">
                         <Icon name="hash" size={12} class="shrink-0 text-muted-foreground" />
                         <Text class="truncate text-xs text-foreground">{tag()}</Text>
                       </Button>}
@@ -325,7 +342,7 @@ export function PandaDesktop() {
               <Each of={TODO_FILTERS} key={(filter: (typeof TODO_FILTERS)[number]) => filter.id}>{(filter) =>
                 <Button onPress={() => Panda.filterTodos(filter().id)} selected={state().todoFilter === filter().id}
                   onContextMenu={(event) => context("tasks", filter().id, event)}
-                  class="h-7 flex-row items-center gap-2 rounded px-2 hover:bg-primary/12 selected:bg-primary/20">
+                  class="h-7 flex-row items-center gap-2 rounded px-2 hover:bg-primary/10 selected:bg-primary/15">
                   <Icon name={filter().icon} size={14} class="shrink-0 text-muted-foreground" />
                   <Text class="text-sm text-foreground">{filter().label}</Text>
                 </Button>}
@@ -333,10 +350,12 @@ export function PandaDesktop() {
             </If>
           </Scroll>
         </View>
-        <View class="w-[300px] shrink-0 border-r border-border bg-muted/15">
-          <View class="h-10 flex-row items-center gap-1 border-b border-border px-2"
+        <View class="w-[300px] shrink-0 border-r border-border bg-background">
+          <View class="h-11 flex-row items-center gap-1 border-b border-border px-2"
             onContextMenu={(event) => context(state().showingTodos ? "tasks" : "notes", "", event)}>
-            <Text class="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">{state().showingTodos ? "Todos" : "Notes"}</Text>
+            <Text class="min-w-0 shrink truncate pl-1 text-sm font-semibold text-foreground">{collectionTitle(state())}</Text>
+            <Text class="shrink-0 px-1 text-xs text-muted-foreground">{state().showingTodos ? tasks().length : state().memos.length}</Text>
+            <View class="flex-1" />
             <If when={state().showingTodos} else={
               <>
                 <NoteToolButton icon="zap" label="Quick Capture" testID="panda-capture" onPress={openCapture} />
@@ -361,14 +380,24 @@ export function PandaDesktop() {
               </If>
             </View>
           </If>
-          <Scroll class="min-h-0 flex-1">
+          <Scroll class="min-h-0 flex-1 py-1">
             <If when={state().showingTodos} else={
               <Each of={state().memos} key={(memo: PandaViewState["memos"][number]) => memo.id}>
-                {(memo) => <View onContextMenu={(event) => context("note", memo().id, event)} class="border-b border-border p-1">
+                {(memo) => <View onContextMenu={(event) => context("note", memo().id, event)} class="px-2 py-0.5">
                   <Button accessibilityLabel={memo().title} selected={state().activeMemoId === memo().id}
-                    onPress={() => openNote(memo().id)} class="w-full gap-1 rounded-(--radius) px-2 py-2 text-left hover:bg-primary/12 selected:bg-primary/20">
-                    <Text class="truncate text-sm font-medium text-foreground">{memo().title}</Text>
-                    <Text class="truncate text-xs text-muted-foreground">{memo().excerpt}</Text>
+                    onPress={() => openNote(memo().id)} class="w-full flex-row items-center gap-2 rounded-[6px] py-2 pr-2 text-left"
+                    classList={{ "bg-primary/12": state().activeMemoId === memo().id, "hover:bg-muted": state().activeMemoId !== memo().id }}>
+                    <View class="w-[3px] h-7 rounded-[2px]" classList={{ "bg-primary": state().activeMemoId === memo().id }} />
+                    <View class="min-w-0 flex-1 gap-1">
+                      <View class="flex-row items-center gap-1.5">
+                        <If when={memo().isPinned}><Icon name="pin" size={12} class="shrink-0 text-primary" /></If>
+                        <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{memo().title || "Untitled"}</Text>
+                        <Text class="shrink-0 text-[11px] text-muted-foreground">{shortDate(memo().updatedAt)}</Text>
+                      </View>
+                      <If when={!!memo().excerpt}>
+                        <Text class="truncate text-xs text-muted-foreground">{memo().excerpt}</Text>
+                      </If>
+                    </View>
                   </Button>
                 </View>}
               </Each>
@@ -389,7 +418,7 @@ export function PandaDesktop() {
                 <If when={!state().connected}><Button onPress={openInstanceSettings} class="rounded bg-accent px-3 py-2"><Text class="text-sm text-foreground">Instance settings</Text></Button></If>
               </View>
             }>
-              <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-border px-4">
+              <View class="h-11 shrink-0 flex-row items-center gap-1 border-b border-border px-4">
                 <Input value={state().activeTitle} onChange={({ value }) => Panda.editTitle(value)} readOnly={state().trash}
                   placeholder="Untitled" accessibilityLabel="Note title" testID="panda-note-title"
                   class="h-8 min-w-0 flex-1 rounded px-1 text-base font-semibold text-foreground" />
@@ -416,7 +445,7 @@ export function PandaDesktop() {
                   </Button>
                 </View>
               </If>
-              <View class="min-h-0 flex-1 items-center px-4 py-2">
+              <View class="min-h-0 flex-1 items-center px-5 py-3">
                 <View class="min-h-0 w-full max-w-[800px] flex-1">
                   <If when={!!popout()}>
                     <View class="h-full items-center justify-center gap-3" testID="panda-note-popped-hint">
@@ -444,7 +473,6 @@ export function PandaDesktop() {
         workspaceStatus={workspaceStatus()} capturesWaiting={state().capturesWaiting}
         saveStatus={saveStatus()}
         saveConflict={state().conflict} />
-      <Overlays />
       <PromptOverlay state={state} />
       <TodoSearchPopup state={state} />
     </View>

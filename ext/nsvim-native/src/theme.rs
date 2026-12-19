@@ -204,7 +204,7 @@ const BUILTINS: &[Builtin] = &[
         name: "Panda Bamboo",
         light: true,
         hex: [
-            "#F5F5F5", "#F2F2F2", "#E8E8E8", "#D4D4D4", "#333333", "#6C6C6C", "#AAAAAA", "#315D47", "#4A7358", "#7A3E9D", "#9C5D27",
+            "#FCFBF7", "#F3F4ED", "#E5EBE1", "#DCE1D6", "#22342E", "#596B62", "#77877E", "#216650", "#39755B", "#7A3E9D", "#9C5D27",
             "#4B69C6", "#AA3731", "#4A7358", "#9C5D27", "#7A3E9D", "#AAAAAA", "#AAAAAA", "#777777", "#9C5D27", "#9C5D27", "#AA3731",
             "#C9D0D9", "#FFFFFF",
         ],
@@ -214,9 +214,9 @@ const BUILTINS: &[Builtin] = &[
         name: "Panda Bamboo Dark",
         light: false,
         hex: [
-            "#19211E", "#1E2823", "#26332C", "#39483F", "#E3EBE5", "#AEBEB4", "#819489", "#87BB9C", "#A1C89F", "#C4A6D5", "#E3B783",
+            "#171E1C", "#1D2724", "#273630", "#34443D", "#E8EEE8", "#ABBDB3", "#85998F", "#91CEAC", "#A1C89F", "#C4A6D5", "#E3B783",
             "#AEBBE9", "#E9A5A0", "#A1C89F", "#E3B783", "#C4A6D5", "#A8C0B0", "#819489", "#C4D3C9", "#E3B783", "#E3B783", "#F0A09A",
-            "#3B5347", "#19211E",
+            "#365648", "#171E1C",
         ],
     },
     Builtin {

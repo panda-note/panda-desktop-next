@@ -8,7 +8,7 @@ import { NotePreview } from "./note-preview";
 import { Overlays } from "./overlays/Overlays";
 import { DRAG } from "./title-bar";
 
-const WINDOW_BUTTON = "h-7 shrink-0 flex-row items-center justify-center gap-1.5 rounded-(--radius) hover:bg-muted";
+const WINDOW_BUTTON = "h-7 shrink-0 flex-row items-center justify-center gap-1.5 rounded-[6px] hover:bg-primary/12";
 const EDITOR_WINDOW_ID = "floating-note-editor";
 export const POP_OUT_SHORTCUT = "mod+shift+o";
 const PIN_WINDOW_SHORTCUT = "mod+shift+t";
@@ -51,12 +51,12 @@ export function NoteWindowHeader(props: {
   }
   effect(() => keymap.bind(PIN_WINDOW_SHORTCUT, togglePin, { when: "always", scope: "window", overFocused: true }));
   return (
-    <View class="h-10 shrink-0 flex-row items-center gap-2 border-b border-border bg-background px-2">
+    <View class="h-10 shrink-0 flex-row items-center gap-2 border-b border-border bg-muted px-2">
       <If when={props.editTitle}>
         {(editTitle) => (
           <Input value={props.title} onChange={({ value }) => editTitle()(value)} onSubmit={() => Shell.focusKeys()}
             placeholder="Untitled" accessibilityLabel="Note title" testID="floating-note-title"
-            class="h-7 min-w-0 flex-[2] rounded-(--radius) bg-background px-2 text-sm font-medium text-foreground" />
+            class="h-7 min-w-0 flex-[2] rounded-(--radius) bg-muted px-2 text-sm font-semibold text-foreground" />
         )}
       </If>
       <View desktop={DRAG} class="min-w-8 flex-1 self-stretch justify-center px-2">
@@ -70,10 +70,10 @@ export function NoteWindowHeader(props: {
         accessibilityLabel="Always on top"
         tooltip={<WindowShortcutHint label="Always on top" shortcut={PIN_WINDOW_SHORTCUT} placement="bottom" />}
         testID="window-always-on-top"
-        class={`${WINDOW_BUTTON} px-2 aria-pressed:bg-accent`}
+        class={`${WINDOW_BUTTON} px-2 aria-pressed:bg-primary/15`}
       >
-        <Icon name="pin" size={16} class={pinned() ? "text-accent-foreground" : "text-muted-foreground"} />
-        <Text class={`text-xs ${pinned() ? "text-accent-foreground" : "text-muted-foreground"}`}>Always on top</Text>
+        <Icon name="pin" size={16} class={pinned() ? "text-primary" : "text-muted-foreground"} />
+        <Text class={`text-xs ${pinned() ? "text-primary" : "text-muted-foreground"}`}>Always on top</Text>
       </Toggle>
       <Button onPress={props.onClose} accessibilityLabel={props.closeLabel} testID={props.closeTestID}
         tooltip={props.editTitle ? <WindowShortcutHint label={props.closeLabel} shortcut={POP_OUT_SHORTCUT} placement="bottom" /> : undefined}

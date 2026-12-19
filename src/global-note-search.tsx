@@ -1,4 +1,4 @@
-import { effect, keymap, Overlay, Scroll, signal, Text, View, type InputRef, type ViewRef } from "nsh";
+import { effect, keymap, Overlay, Scroll, signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon, Panda, Shell, type PandaViewState } from "nsvim-native";
 import { searchNavigation, SearchResult } from "./search-navigation";
@@ -181,7 +181,8 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
           margin={8}
           onPressOutside={() => dismiss()}
           onCancel={() => dismiss(true)}
-          class="w-[370px] max-w-[92vw] overflow-hidden rounded-(--radius) border border-border bg-popover shadow-lg"
+          style={{ width: Math.min(370, windowSize().width * 0.92) }}
+          class="overflow-hidden rounded-[6px] border border-border bg-popover shadow-lg"
           testID="panda-note-search"
         >
           <Results />
@@ -191,7 +192,7 @@ export function GlobalNoteSearch(props: { state: () => PandaViewState; onSelect:
         <Overlay class="inset-0 flex-col items-center bg-background/50" onCancel={() => dismiss(true)} testID="panda-search-popup">
           <View class="absolute inset-0" onPress={() => dismiss(true)} />
           <View class="h-[25%] shrink-0" />
-          <View class="w-[440px] max-w-[92%] shrink-0 overflow-hidden rounded-(--radius) border border-border bg-popover shadow-lg">
+          <View class="w-[440px] max-w-[92%] shrink-0 overflow-hidden rounded-[6px] border border-border bg-popover shadow-lg">
             <Input
               ref={(node) => { popupInput = node; }}
               value={query()}

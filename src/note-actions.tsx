@@ -23,10 +23,10 @@ export function NoteToolButton(props: {
       tooltip={<Tooltip placement={props.tooltipPlacement} class="rounded-(--radius) border border-border bg-popover px-2 py-1">
         <Text class="text-xs text-popover-foreground">{props.label}{props.shortcut ? ` · ${keymap.label(props.shortcut)}` : ""}</Text>
       </Tooltip>}
-      class="size-7 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/12 selected:bg-primary/20"
+      class="size-7 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/10 selected:bg-primary/15"
       testID={props.testID}
     >
-      <Icon name={props.icon} size={16} class={props.active ? "text-accent-foreground" : "text-foreground"} />
+      <Icon name={props.icon} size={16} class={props.active ? "text-primary" : "text-muted-foreground"} />
     </Button>
   );
 }

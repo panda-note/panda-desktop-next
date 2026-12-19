@@ -1,4 +1,4 @@
-import { effect, Overlay, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { effect, Overlay, Scroll, signal, Text, View, windowSize, type ViewRef } from "nsh";
 import { Button, Input, Menu, MenuItem, Select } from "nsh/base";
 import { Icon, Panda, Shell, TextArea, type PandaTodo, type PandaViewState } from "nsvim-native";
 import { searchNavigation, SearchResult } from "./search-navigation";
@@ -24,8 +24,8 @@ export function TaskRow(props: { todo: PandaTodo; selected: boolean; trash: bool
   const toggle = () => props.trash ? Panda.restoreTodo(props.todo.id) : Panda.toggleTodo(props.todo.id);
   return (
     <View
-      class="mx-1 min-h-12 flex-row items-center rounded-(--radius)"
-      classList={{ "bg-primary/20": props.selected }}
+      class="mx-2 my-0.5 min-h-12 flex-row items-center rounded-[6px]"
+      classList={{ "bg-primary/12": props.selected, "hover:bg-muted": !props.selected }}
     >
       <Button
         onPress={press(toggle)}
@@ -47,7 +47,6 @@ export function TaskRow(props: { todo: PandaTodo; selected: boolean; trash: bool
         accessibilityLabel={props.todo.title}
         testID={`task-${props.todo.id}`}
         class="min-w-0 min-h-12 flex-1 justify-center gap-0.5 pr-2 py-1.5"
-        classList={{ "hover:bg-primary/12": !props.selected }}
       >
         <Text class={`truncate text-sm ${props.todo.completed ? "text-muted-foreground line-through" : "text-foreground"}`}>{props.todo.title}</Text>
         <If when={props.todo.dueDate || props.todo.priority > 0}>
@@ -224,7 +223,8 @@ export function LinkedNotePicker(props: { state: () => PandaViewState; disabled:
       <If when={open() && anchor()}>
         <Overlay anchor={anchor()} placement="bottom" align="start" offset={4} margin={8}
           onCancel={() => close()} onPressOutside={() => close(false)}
-          class={`${popup} w-72 max-w-[90vw] overflow-hidden`} testID="todo-linked-note-picker">
+          style={{ width: Math.min(288, windowSize().width * 0.9) }}
+          class={`${popup} overflow-hidden`} testID="todo-linked-note-picker">
           <Input value={query()} onChange={({ value }) => query.set(value)}
             onFocus={navigation.start} onBlur={navigation.stop} autoFocus placeholder="Search all notes"
             accessibilityLabel="Search all notes to link" class={input} />

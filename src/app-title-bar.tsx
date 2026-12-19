@@ -14,7 +14,7 @@ export function AppTitleBar(props: {
 
   return (
     <View
-      class="h-9 shrink-0 flex-row items-center gap-1 border-b border-border bg-primary/15 px-1"
+      class="h-9 shrink-0 flex-row items-center gap-1 border-b border-border bg-muted px-1"
       testID="panda-title-bar"
     >
       <Controls side="left" />
@@ -24,13 +24,13 @@ export function AppTitleBar(props: {
           accessibilityLabel="Main menu"
           accessibilityState={{ expanded: showMenuBar() }}
           testID="main-menu"
-          class="h-7 w-9 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/25"
+          class="h-7 w-9 shrink-0 items-center justify-center rounded-(--radius) hover:bg-primary/12"
         >
           <Icon name="menu" size={16} class="text-muted-foreground" />
         </Button>
       </If>
       <If when={showMenuBar()} else={
-        <Text class="shrink-0 px-2 text-sm font-semibold text-foreground">Panda Note</Text>
+        <Text class="shrink-0 px-2 text-sm font-semibold text-primary">Panda Note</Text>
       }>
         <MainMenuBar font={menuFont} />
       </If>
